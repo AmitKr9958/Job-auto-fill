@@ -1,0 +1,62 @@
+[
+  {
+    "name": "toJobRecord: preserves v2 fields and adds v3 fields",
+    "passed": true
+  },
+  {
+    "name": "toJobRecord: missing fields stay unknown, never invented",
+    "passed": true
+  },
+  {
+    "name": "toJobRecord: rejects empty input",
+    "passed": true
+  },
+  {
+    "name": "toJobRecord: numeric salary only from explicit fields",
+    "passed": true
+  },
+  {
+    "name": "upsertJobsV3: dedupes same job across imports",
+    "passed": true
+  },
+  {
+    "name": "upsertJobsV3: merge fills gaps without overwriting user status",
+    "passed": true
+  },
+  {
+    "name": "setJobStatusV3: sets savedAt/appliedAt only once",
+    "passed": true
+  },
+  {
+    "name": "DEFAULT_V3_WEIGHTS match the spec and sum to 1",
+    "passed": true
+  },
+  {
+    "name": "normalizeV3Weights: clamps and renormalizes custom weights",
+    "passed": true
+  },
+  {
+    "name": "toV2Weights maps 8 spec factors onto 12 engine factors",
+    "passed": true
+  },
+  {
+    "name": "scoreJobV3: strong match scores higher than weak match",
+    "passed": true
+  },
+  {
+    "name": "scoreJobV3: explanation is grounded and names factors",
+    "passed": true
+  },
+  {
+    "name": "scoreJobV3: missing data is neutral, never NaN",
+    "passed": true
+  },
+  {
+    "name": "rankJobsV3 sorts descending and respects custom weights",
+    "passed": true
+  },
+  {
+    "name": "filterJobsV3 + sortJobsV3 work with unknown fields",
+    "passed": true
+  }
+]

@@ -1,0 +1,47 @@
+[
+  {
+    "n": "V3_JOB_IMPORT dedupes",
+    "ok": true,
+    "d": "added=2 updated=1"
+  },
+  {
+    "n": "V3_JOB_LIST returns records",
+    "ok": true,
+    "d": "count=2"
+  },
+  {
+    "n": "JobRecordV3 has normalized fields",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "V3_MATCH_SCORE returns grounded score",
+    "ok": true,
+    "d": "score=49 cat=low"
+  },
+  {
+    "n": "V3_WEIGHTS normalizes to 1",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Custom weights accepted",
+    "ok": true,
+    "d": "score=50"
+  },
+  {
+    "n": "V3_JOB_STATUS saves",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "V3_JOB_FILTER filters by status",
+    "ok": true,
+    "d": "count=1"
+  },
+  {
+    "n": "V3_JOB_CLEAR clears",
+    "ok": true,
+    "d": ""
+  }
+]

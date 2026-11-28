@@ -18,6 +18,11 @@ import { generateQuestions, learningPlan, interviewChecklist } from "../lib/inte
 import { discoverJobs, dedupeJobs, filterJobsByQuery, markExpired } from "../lib/job-discovery";
 import { SOURCES, parseUserImport, normalizeJob } from "../lib/job-sources";
 import { optimizeResumeForJob, createCoverLetter } from "../lib/resume-studio";
+import {
+  getJobsV3, getJobV3, upsertJobsV3, setJobStatusV3, deleteJobV3,
+  clearJobsV3, filterJobsV3, sortJobsV3,
+} from "../lib/job-store-v3";
+import { DEFAULT_V3_WEIGHTS, normalizeV3Weights, scoreJobV3, rankJobsV3, explainMatchV3 } from "../lib/matching-v3";
 
 const V2_TYPES = new Set([
   "MATCH_SCORE", "MATCH_RANK", "MATCH_WEIGHTS", "SEARCH_LIST", "SEARCH_SAVE",
@@ -26,6 +31,8 @@ const V2_TYPES = new Set([
   "COMPANY_REFRESH", "CAREER_INTENT", "ASSISTANT_ASK", "INTERVIEW_PREP",
   "JOB_DISCOVER", "JOB_SOURCES", "JOB_IMPORT", "JOB_NORMALIZE", "JOB_DEDUPE",
   "V2_STATUS", "RESUME_OPTIMIZE", "COVER_LETTER_GENERATE",
+  "V3_JOB_IMPORT", "V3_JOB_LIST", "V3_JOB_GET", "V3_JOB_STATUS", "V3_JOB_DELETE",
+  "V3_JOB_CLEAR", "V3_JOB_FILTER", "V3_MATCH_SCORE", "V3_MATCH_RANK", "V3_WEIGHTS",
 ]);
 
 export function isV2Message(type: string): boolean { return V2_TYPES.has(type); }
@@ -185,6 +192,65 @@ export async function handleV2Message(message: any, sendResponse: (r: any) => vo
           title: message.title, company: message.company, tone, useAI: message.useAI === true,
         });
         return void sendResponse(ok("COVER_LETTER", result));
+      }
+
+      // ── v3.0 unified job discovery & matching ───────────────────────────────
+      case "V3_JOB_IMPORT": {
+        const inputs = Array.isArray(message.jobs) ? message.jobs : [];
+        if (!inputs.length) return void sendResponse(fail("No jobs supplied."));
+        const result = await upsertJobsV3(inputs);
+        return void sendResponse(ok("V3_JOBS_IMPORTED", result));
+      }
+
+      case "V3_JOB_LIST": {
+        const jobs = await getJobsV3();
+        return void sendResponse(ok("V3_JOBS", jobs));
+      }
+
+      case "V3_JOB_GET": {
+        const job = await getJobV3(String(message.id || ""));
+        return void sendResponse(job ? ok("V3_JOB", job) : fail("Job not found."));
+      }
+
+      case "V3_JOB_STATUS": {
+        const status = String(message.status || "");
+        if (!["discovered", "saved", "applied", "rejected", "expired"].includes(status)) return void sendResponse(fail("Invalid status."));
+        const job = await setJobStatusV3(String(message.id || ""), status as any);
+        return void sendResponse(job ? ok("V3_JOB_STATUS_UPDATED", job) : fail("Job not found."));
+      }
+
+      case "V3_JOB_DELETE": {
+        const removed = await deleteJobV3(String(message.id || ""));
+        return void sendResponse(ok("V3_JOB_DELETED", { removed }));
+      }
+
+      case "V3_JOB_CLEAR": {
+        await clearJobsV3();
+        return void sendResponse(ok("V3_JOBS_CLEARED", { cleared: true }));
+      }
+
+      case "V3_JOB_FILTER": {
+        const jobs = await getJobsV3();
+        const scores = message.scores || {};
+        const filtered = filterJobsV3(jobs, message.filter || {}, scores);
+        const sorted = sortJobsV3(filtered, message.sort || "match", scores);
+        return void sendResponse(ok("V3_JOBS_FILTERED", sorted));
+      }
+
+      case "V3_WEIGHTS":
+        return void sendResponse(ok("V3_WEIGHTS", message.weights ? normalizeV3Weights(message.weights) : DEFAULT_V3_WEIGHTS));
+
+      case "V3_MATCH_SCORE": {
+        const job = message.job;
+        if (!job || typeof job !== "object") return void sendResponse(fail("A job is required."));
+        const result = scoreJobV3(job, profile, message.weights);
+        return void sendResponse(ok("V3_MATCH_RESULT", { ...result, explanation: explainMatchV3(result) }));
+      }
+
+      case "V3_MATCH_RANK": {
+        const jobs = Array.isArray(message.jobs) ? message.jobs : [];
+        const ranked = rankJobsV3(jobs, profile, message.weights);
+        return void sendResponse(ok("V3_MATCH_RANKED", ranked));
       }
 
       default:
