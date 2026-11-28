@@ -1,0 +1,132 @@
+[
+  {
+    "n": "AI Settings page loads",
+    "ok": true,
+    "d": "AI JobPilot Pro — AI Model Settings"
+  },
+  {
+    "n": "Section present: Active AI configuration",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Section present: Provider management",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Section present: API key management",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Section present: Model selection",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Section present: Task-based model routing",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Section present: Configuration backup",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Section present: Provider health",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Section present: Local providers",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Custom provider saved",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Custom provider listed",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "API key saved with mask",
+    "ok": true,
+    "d": "••••••••"
+  },
+  {
+    "n": "Full key absent from AI state",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Model change saved",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Per-task fallback saved",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Fallback persists in config",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Export has no API key",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Import validated",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Provider health reported",
+    "ok": true,
+    "d": "providers=15"
+  },
+  {
+    "n": "Health never fabricates cost",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Connection test returns structured result",
+    "ok": true,
+    "d": "connected=false kind=unconfigured"
+  },
+  {
+    "n": "Removal requires confirmation",
+    "ok": true,
+    "d": "Removal requires explicit confirmation."
+  },
+  {
+    "n": "Custom provider removed",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Built-ins untouched after removal",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Routing entry cleared after removal",
+    "ok": true,
+    "d": ""
+  },
+  {
+    "n": "Dashboard links to AI Model Settings",
+    "ok": true,
+    "d": ""
+  }
+]

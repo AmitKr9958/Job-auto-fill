@@ -29,12 +29,22 @@ import { upsertAnswer, findAnswer, getSuggestedAnswer, editAnswer, deleteAnswer,
 import { createApplication, isDuplicateApplication, updateApplicationStatus, addApplicationNote, addFollowUp, completeFollowUp, addInterviewRound, updateInterviewRound, setOfferDetails, getApplication, getApplications, getApplicationsByStatus, getUpcomingFollowUps, getApplicationStats, exportApplications, importApplications, deleteApplication } from "../lib/application-tracker";
 import { detectFormSteps, getNextAutofillAction } from "../lib/step-detector";
 import { isV2Message, handleV2Message } from "./v2-handlers";
+import { isAIConfigMessage, handleAIConfigMessage, hydrateCustomProviders } from "./ai-config-handlers";
 
 console.log("[JobPilot Pro] Background service worker loaded");
+
+// Load user-defined AI providers before any generation request is routed.
+hydrateCustomProviders().catch(() => {});
 
 // ─── Message Handler ───
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   console.log("[JobPilot Pro] Message received:", message.type);
+
+  // User-controlled AI configuration — additive, no v1 behaviour changed.
+  if (isAIConfigMessage(message.type)) {
+    handleAIConfigMessage(message, sendResponse);
+    return true;
+  }
 
   // v2.0 Command Center engines — additive, no v1 behaviour changed.
   if (isV2Message(message.type)) {

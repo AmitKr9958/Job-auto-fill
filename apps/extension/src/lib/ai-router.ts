@@ -13,6 +13,8 @@ export const TASKS = [
   "ambiguous_field",
   "resume_parsing",
   "resume_optimization",
+  "resume_generation",
+  "skill_gap_analysis",
   "cover_letter",
   "screening_answer",
   "interview_prep",

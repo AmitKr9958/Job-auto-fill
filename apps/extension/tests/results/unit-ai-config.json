@@ -1,0 +1,42 @@
+[
+  {
+    "name": "validateCustomProvider accepts a valid descriptor",
+    "passed": true
+  },
+  {
+    "name": "validateCustomProvider rejects reserved built-in IDs",
+    "passed": true
+  },
+  {
+    "name": "validateCustomProvider rejects invalid IDs and URLs",
+    "passed": true
+  },
+  {
+    "name": "validateCustomProvider rejects secret-looking custom headers",
+    "passed": true
+  },
+  {
+    "name": "validateCustomProvider keeps safe custom headers",
+    "passed": true
+  },
+  {
+    "name": "custom provider registry add/remove",
+    "passed": true
+  },
+  {
+    "name": "createBackup excludes secrets from config and headers",
+    "passed": true
+  },
+  {
+    "name": "parseBackup validates and strips credentials",
+    "passed": true
+  },
+  {
+    "name": "parseBackup rejects malformed/unsupported input",
+    "passed": true
+  },
+  {
+    "name": "parseBackup strips provider-level api keys",
+    "passed": true
+  }
+]

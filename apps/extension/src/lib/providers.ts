@@ -41,7 +41,13 @@ export const PROVIDERS: ProviderDescriptor[] = [
 ];
 
 export function getProvider(id: string): ProviderDescriptor | null {
-  return PROVIDERS.find((p) => p.id === id) || null;
+  const builtin = PROVIDERS.find((p) => p.id === id);
+  if (builtin) return builtin;
+  // User-defined providers are registered at runtime from chrome.storage.local
+  // by the background service worker; avoids a circular import at module load.
+  const g: any = globalThis;
+  const custom: ProviderDescriptor[] | undefined = g.__jobpilotCustomProviders;
+  return custom?.find((p) => p.id === id) || null;
 }
 
 export function resolveBaseUrl(provider: ProviderDescriptor, override?: string): string {

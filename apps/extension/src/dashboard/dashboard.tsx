@@ -144,7 +144,7 @@ function Dashboard() {
       <main className="main">
         <div className="head">
           <div><h1>{title}</h1><div className="sub">{busy ? "Loading…" : "Your entire job search, in one place."}</div></div>
-          <div className="row"><span className="pill"><span className="dot"/>{data.ai?.config?.activeProvider || "AI not configured"}</span><button className="btn ghost sm" onClick={load}>Refresh</button></div>
+          <div className="row"><span className="pill"><span className="dot"/>{data.ai?.config?.activeProvider || "AI not configured"}</span><button className="btn ghost sm" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL("ai-settings.html") })}>AI Model Settings</button><button className="btn ghost sm" onClick={load}>Refresh</button></div>
         </div>
         {notice && <div className="notice">{notice}</div>}
 
