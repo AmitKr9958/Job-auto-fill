@@ -3,7 +3,7 @@
  * One page to manage the entire job search. Distinct visual identity,
  * transparent scoring, and honest "no data / not available" states.
  */
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { createRoot } from "react-dom/client";
 
 type Panel = "overview" | "discover" | "jobs" | "companies" | "resume" | "cover" | "applications" | "interview" | "ai" | "assistant";
@@ -232,31 +232,77 @@ function Companies({ watch, jobs }: any) {
 
 function ResumePanel({ profile, jobs }: any) {
   const [job, setJob] = useState("");
-  const [out, setOut] = useState("");
+  const [out, setOut] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+
   const optimize = async () => {
-    const r = await msg("RESUME_OPTIMIZE", { jobDescription: job });
-    setOut(r?.success ? JSON.stringify(r.data, null, 2) : (r?.error || "Unavailable"));
+    if (inFlight.current || job.trim().length < 20) {
+      setError("Enter a job description of at least 20 characters.");
+      return;
+    }
+    inFlight.current = true; setBusy(true); setError(""); setOut(null);
+    try {
+      const r = await msg("RESUME_OPTIMIZE", { jobDescription: job.trim(), useAI: false });
+      if (r?.success) setOut(r.data);
+      else setError(r?.error || "Optimization failed.");
+    } catch (e: any) {
+      setError(e?.message || "Optimization failed.");
+    } finally { inFlight.current = false; setBusy(false); }
   };
+
   return <div className="grid g2">
     <div className="card"><h2>Job-specific optimization</h2>
-      <label>Job description</label><textarea rows={10} value={job} onChange={e=>setJob(e.target.value)} placeholder="Paste the job description…"/>
-      <div className="row" style={{marginTop:10}}><button className="btn" onClick={optimize} disabled={!job.trim()}>Analyze & optimize</button></div>
-      <p className="muted tiny" style={{marginTop:10}}>Never fabricates achievements, skills or certifications. Every major change is explained.</p>
+      <label>Job description</label>
+      <textarea rows={10} value={job} onChange={e=>setJob(e.target.value)} placeholder="Paste the job description…" />
+      <div className="row" style={{marginTop:10}}>
+        <button className="btn" onClick={optimize} disabled={busy || job.trim().length < 20}>{busy ? "Analyzing…" : "Analyze & optimize"}</button>
+        {busy && <span className="tiny muted">Working…</span>}
+      </div>
+      {error && <p className="tiny" style={{color:"var(--red)",marginTop:8}}>{error}</p>}
+      <p className="muted tiny" style={{marginTop:10}}>Grounded in your verified profile. Missing keywords are reported, never invented. AI rewriting is off by default.</p>
     </div>
-    <div className="card"><h2>Result</h2>{out ? <pre className="msg mono">{out}</pre> : <Empty>Paste a job description to see keyword gaps, ATS score and change explanations.</Empty>}</div>
+    <div className="card"><h2>Result</h2>
+      {out ? <>
+        <div className="row" style={{justifyContent:"space-between"}}><span className="stat-label">ATS score</span><b style={{fontSize:20}}>{out.atsScore}</b></div>
+        <div className="bar"><i style={{width:`${out.atsScore||0}%`}}/></div>
+        <label>Matched keywords</label><div className="tags">{(out.matchedKeywords||[]).map((k:string)=><span key={k} className="tag ok">{k}</span>)}</div>
+        <label>Missing keywords (not added)</label><div className="tags">{(out.missingKeywords||[]).map((k:string)=><span key={k} className="tag miss">{k}</span>)}</div>
+        <label>Explanations</label><div className="msg tiny">{(out.changes||[]).join("\n")}</div>
+      </> : <Empty>Paste a job description to see keyword gaps, ATS score and change explanations.</Empty>}
+    </div>
   </div>;
 }
 
 function CoverPanel({ jobs, profile }: any) {
   const [job, setJob] = useState("");
-  const [out, setOut] = useState("");
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+
   const gen = async () => {
-    const r = await msg("COVER_LETTER_GENERATE", { jobDescription: job });
-    setOut(r?.success ? (r?.data?.letter || JSON.stringify(r.data)) : (r?.error || "Unavailable"));
+    if (inFlight.current || job.trim().length < 20) { setError("Enter a job description of at least 20 characters."); return; }
+    inFlight.current = true; setBusy(true); setError(""); setDraft("");
+    try {
+      const r = await msg("COVER_LETTER_GENERATE", { jobDescription: job.trim(), useAI: false });
+      if (r?.success) setDraft(r?.data?.content || "");
+      else setError(r?.error || "Generation failed.");
+    } catch (e: any) { setError(e?.message || "Generation failed."); }
+    finally { inFlight.current = false; setBusy(false); }
   };
+
   return <div className="grid g2">
-    <div className="card"><h2>Cover letter</h2><label>Job description</label><textarea rows={10} value={job} onChange={e=>setJob(e.target.value)}/><div className="row" style={{marginTop:10}}><button className="btn" onClick={gen} disabled={!job.trim()}>Generate</button></div></div>
-    <div className="card"><h2>Draft</h2>{out ? <div className="msg">{out}</div> : <Empty>Generated letters use only verified profile data.</Empty>}</div>
+    <div className="card"><h2>Cover letter</h2><label>Job description</label>
+      <textarea rows={10} value={job} onChange={e=>setJob(e.target.value)} placeholder="Paste the job description…" />
+      <div className="row" style={{marginTop:10}}><button className="btn" onClick={gen} disabled={busy || job.trim().length < 20}>{busy ? "Generating…" : "Generate"}</button></div>
+      {error && <p className="tiny" style={{color:"var(--red)",marginTop:8}}>{error}</p>}
+      <p className="muted tiny" style={{marginTop:10}}>Uses only verified profile facts. You can edit the draft below; nothing is saved automatically.</p>
+    </div>
+    <div className="card"><h2>Draft (editable)</h2>
+      {draft ? <textarea rows={14} value={draft} onChange={e=>setDraft(e.target.value)} aria-label="Editable cover letter draft" /> : <Empty>Generated letters use only verified profile data.</Empty>}
+    </div>
   </div>;
 }
 

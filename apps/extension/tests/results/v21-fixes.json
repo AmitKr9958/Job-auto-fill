@@ -1,0 +1,47 @@
+[
+  {
+    "n": "RESUME_OPTIMIZE validates short input",
+    "ok": true,
+    "d": "A job description of at least 20 characters is required."
+  },
+  {
+    "n": "RESUME_OPTIMIZE returns structured result",
+    "ok": true,
+    "d": "ats=0 changes=2"
+  },
+  {
+    "n": "RESUME_OPTIMIZE reports missing keywords without inventing",
+    "ok": true,
+    "d": "azure,rds,power bi"
+  },
+  {
+    "n": "COVER_LETTER_GENERATE validates short input",
+    "ok": true,
+    "d": "A job description of at least 20 characters is required."
+  },
+  {
+    "n": "COVER_LETTER_GENERATE returns editable draft",
+    "ok": true,
+    "d": "chars=307 words=49"
+  },
+  {
+    "n": "COVER_LETTER uses verified profile facts only",
+    "ok": true,
+    "d": "Dear Hiring Team,  I am applying for the Senior Power BI Dev"
+  },
+  {
+    "n": "Popup shows manifest version",
+    "ok": true,
+    "d": "v2.0.0"
+  },
+  {
+    "n": "Dashboard renders 10 panels",
+    "ok": true,
+    "d": "nav=10"
+  },
+  {
+    "n": "No dashboard page errors",
+    "ok": true,
+    "d": ""
+  }
+]

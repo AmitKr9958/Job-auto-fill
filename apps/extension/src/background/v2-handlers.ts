@@ -17,6 +17,7 @@ import { parseIntent, groundedAnswer, askCareerAssistant } from "../lib/career-a
 import { generateQuestions, learningPlan, interviewChecklist } from "../lib/interview-prep";
 import { discoverJobs, dedupeJobs, filterJobsByQuery, markExpired } from "../lib/job-discovery";
 import { SOURCES, parseUserImport, normalizeJob } from "../lib/job-sources";
+import { optimizeResumeForJob, createCoverLetter } from "../lib/resume-studio";
 
 const V2_TYPES = new Set([
   "MATCH_SCORE", "MATCH_RANK", "MATCH_WEIGHTS", "SEARCH_LIST", "SEARCH_SAVE",
@@ -24,7 +25,7 @@ const V2_TYPES = new Set([
   "COMPANY_WATCH_LIST", "COMPANY_FOLLOW", "COMPANY_UNFOLLOW", "COMPANY_INTEL",
   "COMPANY_REFRESH", "CAREER_INTENT", "ASSISTANT_ASK", "INTERVIEW_PREP",
   "JOB_DISCOVER", "JOB_SOURCES", "JOB_IMPORT", "JOB_NORMALIZE", "JOB_DEDUPE",
-  "V2_STATUS",
+  "V2_STATUS", "RESUME_OPTIMIZE", "COVER_LETTER_GENERATE",
 ]);
 
 export function isV2Message(type: string): boolean { return V2_TYPES.has(type); }
@@ -165,6 +166,25 @@ export async function handleV2Message(message: any, sendResponse: (r: any) => vo
           plan: learningPlan(misses, message.weeks || 4),
           checklist: interviewChecklist(job, profile),
         }));
+      }
+
+      case "RESUME_OPTIMIZE": {
+        const description = String(message.jobDescription || "").trim();
+        if (description.length < 20) return void sendResponse(fail("A job description of at least 20 characters is required."));
+        const result = await optimizeResumeForJob(profile as any, description, {
+          title: message.title, company: message.company, useAI: message.useAI === true,
+        });
+        return void sendResponse(ok("RESUME_OPTIMIZED", result));
+      }
+
+      case "COVER_LETTER_GENERATE": {
+        const description = String(message.jobDescription || "").trim();
+        if (description.length < 20) return void sendResponse(fail("A job description of at least 20 characters is required."));
+        const tone = ["professional", "enthusiastic", "concise"].includes(message.tone) ? message.tone : "professional";
+        const result = await createCoverLetter(profile as any, description, {
+          title: message.title, company: message.company, tone, useAI: message.useAI === true,
+        });
+        return void sendResponse(ok("COVER_LETTER", result));
       }
 
       default:

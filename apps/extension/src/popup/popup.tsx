@@ -274,7 +274,7 @@ export default function Popup() {
         </div>
         <div>
           <h1 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>JobPilot Pro</h1>
-          <p style={{ fontSize: 10, color: "#6b7280", margin: 0 }}>v1.0.0</p>
+          <p style={{ fontSize: 10, color: "#6b7280", margin: 0 }}>v{chrome.runtime.getManifest().version}</p>
         </div>
       </div>
 
