@@ -1,0 +1,86 @@
+[
+  {
+    "name": "parseIntent: \"find me jobs\" -> find_jobs",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"apply today\" -> apply_today",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"which companies are hiring\" -> companies_hiring",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"find higher salary jobs\" -> higher_salary",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"compare two jobs\" -> compare_jobs",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"explain the match for this job\" -> explain_match",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"what skills am I missing\" -> missing_skills",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"improve my resume\" -> improve_resume",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"prepare for my interview\" -> interview_prep",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"generate 8 questions for this role\" -> generate_questions",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"make a 4 week learning plan\" -> learning_plan",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"analyze my application performance\" -> analyze_performance",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: \"help\" -> help",
+    "passed": true
+  },
+  {
+    "name": "parseIntent: extracts role, company, jobId, skill, weeks and count",
+    "passed": true
+  },
+  {
+    "name": "groundedAnswer with empty ctx invents nothing",
+    "passed": true
+  },
+  {
+    "name": "groundedAnswer uses only supplied jobs and scores",
+    "passed": true
+  },
+  {
+    "name": "askCareerAssistant falls back when aiGenerate throws",
+    "passed": true
+  },
+  {
+    "name": "askCareerAssistant uses AI only for wording and keeps the marker",
+    "passed": true
+  },
+  {
+    "name": "generateQuestions: every question references a job keyword with evidence",
+    "passed": true
+  },
+  {
+    "name": "learningPlan covers every supplied skill",
+    "passed": true
+  },
+  {
+    "name": "interviewChecklist is grounded in the job and profile",
+    "passed": true
+  }
+]

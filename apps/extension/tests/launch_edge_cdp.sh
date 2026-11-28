@@ -7,7 +7,7 @@ set -u
 EDGE="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
 EXT_DIR="C:/Users/amitk/jobpilot-pro/apps/extension/dist"
 LOG="C:/Users/amitk/AppData/Local/Temp/jobpilot-edge-final.log"
-PROFILE="C:/Users/amitk/AppData/Local/Temp/jobpilot-edge-profile-cdp5"
+PROFILE="C:/Users/amitk/AppData/Local/Temp/jobpilot-edge-profile-cdp6"
 FIXTURE_URL="http://127.0.0.1:8765/blank.html"
 
 if [ ! -f "$EDGE" ]; then echo "Edge not found: $EDGE" >&2; exit 1; fi

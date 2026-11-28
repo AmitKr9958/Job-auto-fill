@@ -67,14 +67,14 @@
       "expected": "Workflow does not allow submission without authorization",
       "actual": "submitted=undefined, canSubmit=undefined",
       "status": "PASS",
-      "evidence": "{\"type\":\"WORKFLOW\",\"success\":true,\"data\":{\"filledFields\":0,\"finalSubmitAuthorized\":true,\"inaccessibleFrames\":[],\"lastError\":null,\"needsReview\":0,\"state\":\"detected\",\"step\":1,\"totalFields\":0,\"updatedAt\""
+      "evidence": "{\"type\":\"WORKFLOW\",\"success\":true,\"data\":null}"
     },
     {
       "name": "Application tracker persistence",
       "environment": "Edge 158 / MV3 extension / CDP-attached Playwright / fixture server :8765",
       "action": "STORE_APPLICATION then GET_APPLICATIONS",
       "expected": "Stored application retrievable",
-      "actual": "count=4, found=true",
+      "actual": "count=5, found=true",
       "status": "PASS",
       "evidence": ""
     },

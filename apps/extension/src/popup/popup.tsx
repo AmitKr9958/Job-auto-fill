@@ -381,7 +381,7 @@ export default function Popup() {
         </div>
       )}
 
-      <div style={{ marginTop: 8, borderTop: "1px solid #e5e7eb", paddingTop: 8 }}>
+      <div style={{ marginTop: 8, borderTop: "1px solid #e5e7eb", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
         <button className="btn btn-secondary" style={{ width: "100%" }} onClick={openSidePanel}>
           <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -392,6 +392,11 @@ export default function Popup() {
             </svg>
             Open Side Panel
           </span>
+        </button>
+        <button className="btn" style={{ width: "100%", background: "#0f766e" }} onClick={() => {
+          chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
+        }}>
+          Open Command Center (2.0)
         </button>
       </div>
     </div>

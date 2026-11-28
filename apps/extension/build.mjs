@@ -43,6 +43,7 @@ const entries = {
   popup: "src/popup/popup.tsx",
   side_panel: "src/side_panel/side_panel.tsx",
   "ai-settings": "src/ai-settings/ai-settings.tsx",
+  dashboard: "src/dashboard/dashboard.tsx",
 };
 
 // Clean once so stale/development artifacts never ship.

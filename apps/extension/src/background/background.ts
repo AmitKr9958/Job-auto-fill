@@ -28,12 +28,19 @@ import { getProfile as getProfileManager, updateProfileSection, addExperience, u
 import { upsertAnswer, findAnswer, getSuggestedAnswer, editAnswer, deleteAnswer, getAnswerLibrary, getAnswersByCategory, exportAnswerLibrary, importAnswerLibrary, getAnswerStats } from "../lib/answer-library";
 import { createApplication, isDuplicateApplication, updateApplicationStatus, addApplicationNote, addFollowUp, completeFollowUp, addInterviewRound, updateInterviewRound, setOfferDetails, getApplication, getApplications, getApplicationsByStatus, getUpcomingFollowUps, getApplicationStats, exportApplications, importApplications, deleteApplication } from "../lib/application-tracker";
 import { detectFormSteps, getNextAutofillAction } from "../lib/step-detector";
+import { isV2Message, handleV2Message } from "./v2-handlers";
 
 console.log("[JobPilot Pro] Background service worker loaded");
 
 // ─── Message Handler ───
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   console.log("[JobPilot Pro] Message received:", message.type);
+
+  // v2.0 Command Center engines — additive, no v1 behaviour changed.
+  if (isV2Message(message.type)) {
+    handleV2Message(message, sendResponse);
+    return true;
+  }
 
   switch (message.type) {
     case "JOBPILOT_DETECT":

@@ -1,0 +1,77 @@
+[
+  {
+    "name": "V2_STATUS reports 10 modules",
+    "ok": true,
+    "detail": "{\"version\":\"2.0\",\"modules\":10,\"enginesReady\":true}"
+  },
+  {
+    "name": "JOB_SOURCES includes permitted + user-assisted modes",
+    "ok": true,
+    "detail": "permitted-automation,company-page,user-assisted-import"
+  },
+  {
+    "name": "JOB_IMPORT normalizes pasted jobs",
+    "ok": true,
+    "detail": "count=2"
+  },
+  {
+    "name": "MATCH_SCORE returns transparent factors",
+    "ok": true,
+    "detail": "score=49 factors=12"
+  },
+  {
+    "name": "MATCH_RANK ranks jobs",
+    "ok": true,
+    "detail": "count=2"
+  },
+  {
+    "name": "SEARCH_SAVE persists",
+    "ok": true,
+    "detail": "id=747aaf14-8cb5-46cb-bf7b-40ebcbb2db27"
+  },
+  {
+    "name": "SEARCH_LIST retrieves",
+    "ok": true,
+    "detail": "count=1"
+  },
+  {
+    "name": "ANALYTICS_GET returns shape",
+    "ok": true,
+    "detail": "{\"totalApplications\":5,\"byStatus\":{\"prepared\":0,\"autofilled\":0,\"awaiting_approva"
+  },
+  {
+    "name": "CAREER_INTENT parses",
+    "ok": true,
+    "detail": "intent=apply_today"
+  },
+  {
+    "name": "ASSISTANT_ASK grounded (no AI)",
+    "ok": true,
+    "detail": "Grounded in your local data\nI cannot answer this from local data yet. "
+  },
+  {
+    "name": "INTERVIEW_PREP returns questions + plan",
+    "ok": true,
+    "detail": "q=8 plan=4"
+  },
+  {
+    "name": "COMPANY_FOLLOW persists",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "COMPANY_WATCH_LIST retrieves",
+    "ok": true,
+    "detail": "count=1"
+  },
+  {
+    "name": "COMPANY_INTEL never invents recruiter",
+    "ok": true,
+    "detail": "careerPage=null"
+  },
+  {
+    "name": "JOB_DISCOVER combines + ranks",
+    "ok": true,
+    "detail": "count=1"
+  }
+]

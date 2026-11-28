@@ -8,7 +8,7 @@
     {
       "name": "Popup page loads and renders React",
       "passed": true,
-      "detail": "{\"title\":\"JobPilot Pro Popup\",\"rootChildren\":1,\"text\":\"JP\\nJobPilot Pro\\n\\nv1.0.0\\n\\nDETECT JOB\\n🔍 Detect Current Job\\nOpen Side Panel\",\"hasChromeRuntime\":true}"
+      "detail": "{\"title\":\"JobPilot Pro Popup\",\"rootChildren\":1,\"text\":\"JP\\nJobPilot Pro\\n\\nv1.0.0\\n\\nDETECT JOB\\n🔍 Detect Current Job\\nOpen Side Panel\\nOpen Command Center (2.0)\",\"hasChromeRuntime\":true}"
     },
     {
       "name": "Popup has chrome.runtime access",
