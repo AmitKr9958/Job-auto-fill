@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head><title>Screening Questions</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Screening Questions</h1>
+<p>Answer the following screening questions.</p>
+<div id="questions-container">
+  <div class="question">
+    <h3>Question 1: Tell us about your current role</h3>
+    <textarea id="q1-answer" rows="4"></textarea>
+  </div>
+  <div class="question">
+    <h3>Question 2: Why do you want to work at this company?</h3>
+    <textarea id="q2-answer" rows="4"></textarea>
+  </div>
+  <div class="question">
+    <h3>Question 3: What are your salary expectations?</h3>
+    <input type="text" id="q3-salary" placeholder="e.g., $70,000 - $85,000">
+  </div>
+  <div class="question">
+    <h3>Question 4: When can you start?</h3>
+    <input type="text" id="q4-start" placeholder="e.g., Within 30 days">
+  </div>
+</div>
+<button id="submit-questions">Submit Answers</button>
+<script>
+  document.getElementById('submit-questions').addEventListener('click', async () => {
+    const data = {
+      q1: document.getElementById('q1-answer').value,
+      q2: document.getElementById('q2-answer').value,
+      q3: document.getElementById('q3-salary').value,
+      q4: document.getElementById('q4-start').value
+    };
+    const res = await fetch('/submit', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
+    alert(res.ok ? 'Answers submitted!' : 'Failed');
+  });
+</script>
+</body>
+</html>

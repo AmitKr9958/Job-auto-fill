@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head><title>Ambiguous Fields</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Form with Duplicate & Ambiguous Fields</h1>
+<p>Test how the extension handles duplicate and ambiguous field labels.</p>
+<form id="ambiguous-form">
+  <div class="field">
+    <label for="first-name">Full Name</label>
+    <input type="text" id="first-name" name="fullName">
+  </div>
+  <div class="field">
+    <label for="last-name">Last Name</label>
+    <input type="text" id="last-name" name="lastName">
+  </div>
+  <div class="field">
+    <label for="email">Email <em>(use primary email)</em></label>
+    <input type="email" id="email" name="email">
+  </div>
+  <div class="field">
+    <label for="email2">Email <em>(optional secondary)</em></label>
+    <input type="email" id="email2" name="emailSecondary">
+  </div>
+  <div class="field">
+    <label for="phone">Phone <em>(optional)</em></label>
+    <input type="tel" id="phone" name="phone">
+  </div>
+  <div class="field">
+    <label for="phone-alt">Phone Alt <em>(optional)</em></label>
+    <input type="tel" id="phone-alt" name="phoneAlt">
+  </div>
+  <div class="field">
+    <label for="city">City</label>
+    <input type="text" id="city" name="city">
+  </div>
+  <div class="field">
+    <label for="work-email">Work Email</label>
+    <input type="email" id="work-email" name="workEmail">
+  </div>
+  <button type="submit">Submit</button>
+</form>
+<script>
+  document.getElementById('ambiguous-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/submit', { method: 'POST', body: new FormData(e.target) });
+    alert(res.ok ? 'Submitted!' : 'Failed');
+  });
+</script>
+</body>
+</html>

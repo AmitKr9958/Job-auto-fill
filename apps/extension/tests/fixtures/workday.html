@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><link rel="icon" href="data:,"><meta charset="utf-8"><title>BI Manager - Workday-style application</title></head>
+<body><main>
+<h1>Business Intelligence Manager</h1>
+<p>Contoso Ltd · Noida · Requisition R-1234</p>
+<form onsubmit="return false" id="wdform">
+  <div role="group" aria-label="Personal information">
+    <input name="candidateName" aria-label="Full name" type="text">
+    <input name="emailAddress" aria-label="Email address" type="email">
+    <input name="phoneNumber" aria-label="Phone number" type="tel">
+    <input name="location" aria-label="Location" type="text">
+  </div>
+  <div role="group" aria-label="Professional details">
+    <select name="experienceLevel" aria-label="Total experience"><option value="">Select</option><option value="11">11 years</option><option value="7">7 years</option></select>
+    <input name="linkedIn" aria-label="LinkedIn URL" type="url">
+    <input name="noticePeriod" aria-label="Notice period" type="text">
+  </div>
+  <label><input type="radio" name="workAuth" value="Yes"> Authorized to work</label>
+  <label><input type="checkbox" name="relocation"> Open to relocation</label>
+  <textarea name="answer" aria-label="Why are you interested in this role?"></textarea>
+  <input name="attachment" aria-label="Resume upload" type="file">
+  <button type="button" id="addDynamic">Add question</button>
+  <button type="button">Submit (TEST ONLY - never clicked)</button>
+</form>
+</main>
+<script>
+document.getElementById('addDynamic').addEventListener('click', function () {
+  var i = document.createElement('input'); i.type = 'text';
+  i.name = 'expectedSalary'; i.setAttribute('aria-label', 'Expected salary');
+  document.getElementById('wdform').appendChild(i);
+});
+</script>
+</body></html>

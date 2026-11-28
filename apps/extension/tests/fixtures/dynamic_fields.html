@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head><title>Dynamic Fields</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Dynamic Fields (MutationObserver)</h1>
+<p>Fields that appear dynamically after form initialization.</p>
+<div id="form-container">
+  <h1>Application Form</h1>
+  <form id="dynamic-form">
+    <div class="field">
+      <label for="static-input">Static Field</label>
+      <input type="text" id="static-input" name="staticField">
+    </div>
+    <button type="button" id="add-field-btn">Add Field</button>
+    <button type="submit">Submit</button>
+  </form>
+</div>
+<script>
+  const form = document.getElementById('dynamic-form');
+  const container = document.getElementById('form-container');
+  let fieldCount = 0;
+
+  // Add dynamic fields after 2 seconds
+  setTimeout(() => {
+    const newField = document.createElement('div');
+    newField.className = 'field';
+    newField.innerHTML = `
+      <label for="dynamic-field-${fieldCount}">Dynamic Field ${fieldCount + 1}</label>
+      <input type="text" id="dynamic-field-${fieldCount}" name="dynamicField_${fieldCount}">
+    `;
+    // Insert after the submit button
+    form.querySelector('button[type="submit"]').before(newField);
+    fieldCount++;
+  }, 2000);
+
+  // Add more dynamic fields on button click
+  document.getElementById('add-field-btn').addEventListener('click', () => {
+    const newField = document.createElement('div');
+    newField.className = 'field';
+    newField.innerHTML = `
+      <label for="dynamic-field-${fieldCount}">Dynamic Field ${fieldCount + 1}</label>
+      <input type="text" id="dynamic-field-${fieldCount}" name="dynamicField_${fieldCount}">
+    `;
+    form.querySelector('button[type="submit"]').before(newField);
+    fieldCount++;
+  });
+
+  // Submit
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    const res = await fetch('/submit', { method: 'POST', body: data });
+    alert(res.ok ? 'Submitted!' : 'Failed');
+  });
+
+  // MutationObserver monitoring (simulating what the extension does)
+  const observer = new MutationObserver((mutations) => {
+    mutations.forEach((mutation) => {
+      if (mutation.type === 'childList') {
+        console.log('Dynamic content added:', mutation.addedNodes.length, 'nodes');
+      }
+    });
+  });
+  observer.observe(container, { childList: true, subtree: true });
+</script>
+</body>
+</html>

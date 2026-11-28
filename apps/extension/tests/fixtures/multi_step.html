@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head><title>Multi-Step Application</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Multi-Step Application</h1>
+<p>Please complete steps 1-3 to apply.</p>
+
+<!-- Step 1: Personal Info -->
+<div id="step-1" class="step">
+  <h2>Step 1: Personal Information</h2>
+  <form id="step1-form">
+    <div class="field">
+      <label for="step1-name">Full Name *</label>
+      <input type="text" id="step1-name" name="fullName" required>
+    </div>
+    <div class="field">
+      <label for="step1-email">Email *</label>
+      <input type="email" id="step1-email" name="email" required>
+    </div>
+    <div class="field">
+      <label for="step1-phone">Phone</label>
+      <input type="tel" id="step1-phone" name="phone">
+    </div>
+    <button type="submit" class="btn-next">Next: Step 2</button>
+  </form>
+</div>
+
+<!-- Step 2: Professional Info -->
+<div id="step-2" class="step" style="display:none">
+  <h2>Step 2: Professional Information</h2>
+  <form id="step2-form">
+    <div class="field">
+      <label for="step2-role">Current Role</label>
+      <input type="text" id="step2-role" name="currentRole">
+    </div>
+    <div class="field">
+      <label for="step2-exp">Years of Experience</label>
+      <input type="number" id="step2-exp" name="yearsExperience">
+    </div>
+    <div class="field">
+      <label>Skills</label>
+      <select id="step2-skills" name="skills" multiple>
+        <option value="python">Python</option>
+        <option value="react">React</option>
+        <option value="sql">SQL</option>
+      </select>
+    </div>
+    <button type="button" class="btn-back">Back</button>
+    <button type="button" class="btn-next">Next: Step 3</button>
+  </form>
+</div>
+
+<!-- Step 3: Review -->
+<div id="step-3" class="step" style="display:none">
+  <h2>Step 3: Review & Submit</h2>
+  <div id="review-content"></div>
+  <button type="button" class="btn-back">Back</button>
+  <button type="submit" form="step3-form" class="btn-submit">Submit Application</button>
+</div>
+
+<form id="step3-form" style="display:none">
+  <div class="field">
+    <label for="file-upload">Resume Upload</label>
+    <input type="file" id="file-upload" name="resume" accept=".pdf,.docx">
+  </div>
+</form>
+
+<div id="progress-bar" style="margin-top:20px">
+  <div id="progress-fill" style="width:33%"></div>
+</div>
+
+<script>
+  const steps = ['step-1', 'step-2', 'step-3'];
+  let currentStep = 0;
+  const progressFill = document.getElementById('progress-bar').querySelector('#progress-fill');
+
+  function showStep(idx) {
+    steps.forEach((s, i) => {
+      document.getElementById(s).style.display = i === idx ? 'block' : 'none';
+    });
+    const pct = Math.round(((idx + 1) / steps.length) * 100);
+    progressFill.style.width = pct + '%';
+    currentStep = idx;
+  }
+
+  document.getElementById('step1-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    showStep(1);
+  });
+  document.querySelectorAll('.btn-back').forEach(btn => {
+    btn.addEventListener('click', () => showStep(currentStep - 1));
+  });
+  document.querySelectorAll('.btn-next').forEach(btn => {
+    btn.addEventListener('click', () => showStep(currentStep + 1));
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+[
+  {
+    "name": "form-fields: semantic inference for common ATS labels",
+    "passed": true
+  },
+  {
+    "name": "form-fields: profile mapping skips unsupported fields and stringifies objects",
+    "passed": true
+  },
+  {
+    "name": "job-detection: filterJobs honours location/title/minMatchScore",
+    "passed": true
+  },
+  {
+    "name": "job-detection: sortJobs orders by score descending",
+    "passed": true
+  },
+  {
+    "name": "job-detection: detects job site URL and generic job keyword page",
+    "passed": true
+  },
+  {
+    "name": "manifest: MV3 with all referenced files present",
+    "passed": true
+  },
+  {
+    "name": "manifest: no development-only files in dist",
+    "passed": true
+  },
+  {
+    "name": "security: no API keys or secrets in shipped bundles",
+    "passed": true
+  },
+  {
+    "name": "security: no eval/new Function or remote script injection in bundles",
+    "passed": true
+  }
+]

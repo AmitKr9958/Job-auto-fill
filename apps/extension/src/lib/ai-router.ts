@@ -1,0 +1,316 @@
+/**
+ * Multi-provider AI router: task-specific model selection, three routing modes,
+ * bounded fallback, classification of provider errors, and honest usage records.
+ */
+
+import { getProvider, buildChatRequest, parseChatResponse, classifyAIError, isRetryable, friendlyError, resolveBaseUrl, type ErrorKind } from "./providers";
+import { getCredential } from "./credentials";
+
+export const TASKS = [
+  "job_analysis",
+  "job_matching",
+  "field_classification",
+  "ambiguous_field",
+  "resume_parsing",
+  "resume_optimization",
+  "cover_letter",
+  "screening_answer",
+  "interview_prep",
+  "career_assistant",
+] as const;
+export type Task = (typeof TASKS)[number];
+
+export type RouterMode = "fast" | "balanced" | "quality" | "manual";
+
+export interface ProviderConfig {
+  id: string;
+  enabled: boolean;
+  baseUrl: string;
+  selectedModel: string;
+  availableModels: string[];
+  status: "unconfigured" | "connected" | "invalid_key" | "insufficient_credits" | "error";
+  lastSuccess: string | null;
+  lastError: string | null;
+}
+
+export interface AIConfig {
+  version: 2;
+  activeProvider: string;
+  fallbackProvider: string | null;
+  mode: RouterMode;
+  taskModels: Record<Task, { provider: string; model: string } | "auto">;
+  providers: Record<string, ProviderConfig>;
+  temperature: number;
+  maxTokens: number;
+  timeoutMs: number;
+}
+
+const CONFIG_KEY = "ai_config";
+const USAGE_KEY = "ai_usage";
+
+export function defaultConfig(): AIConfig {
+  const providers: Record<string, ProviderConfig> = {};
+  for (const p of ["ollama", "openai", "anthropic", "gemini", "openrouter", "deepseek", "groq", "together", "fireworks", "mistral", "xai", "lmstudio", "local", "custom"]) {
+    const descriptor = getProvider(p);
+    providers[p] = {
+      id: p,
+      enabled: p === "ollama",
+      baseUrl: descriptor?.baseUrl || "",
+      selectedModel: descriptor?.defaultModel || "",
+      availableModels: [],
+      status: "unconfigured",
+      lastSuccess: null,
+      lastError: null,
+    };
+  }
+  const taskModels = {} as Record<Task, "auto">;
+  for (const t of TASKS) taskModels[t] = "auto";
+  return {
+    version: 2,
+    activeProvider: "ollama",
+    fallbackProvider: null,
+    mode: "balanced",
+    taskModels,
+    providers,
+    temperature: 0.3,
+    maxTokens: 1024,
+    timeoutMs: 30000,
+  };
+}
+
+export async function getAIConfig(): Promise<AIConfig> {
+  return new Promise((resolve) => {
+    chrome.storage.local.get([CONFIG_KEY], (r: any) => {
+      const saved = r?.[CONFIG_KEY];
+      const base = defaultConfig();
+      if (!saved || saved.version !== 2) return resolve(base);
+      resolve({
+        ...base,
+        ...saved,
+        providers: { ...base.providers, ...(saved.providers || {}) },
+        taskModels: { ...base.taskModels, ...(saved.taskModels || {}) },
+      });
+    });
+  });
+}
+
+export async function saveAIConfig(config: AIConfig): Promise<void> {
+  return new Promise((resolve) => chrome.storage.local.set({ [CONFIG_KEY]: config }, resolve));
+}
+
+export interface Target {
+  providerId: string;
+  model: string;
+  baseUrl: string;
+  apiKey: string | null;
+}
+
+export async function resolveTarget(task: Task, config: AIConfig): Promise<Target | null> {
+  const override = config.taskModels?.[task];
+  let providerId = config.activeProvider;
+  let model = "";
+  if (override && override !== "auto") {
+    providerId = override.provider;
+    model = override.model;
+  }
+  const descriptor = getProvider(providerId);
+  const pc = config.providers?.[providerId];
+  if (!descriptor || !pc || !pc.enabled) return null;
+  model = model || pc.selectedModel || descriptor.defaultModel;
+  if (!model) return null;
+  const apiKey = await getCredential(providerId);
+  if (descriptor.requiresKey && !apiKey) return null;
+  return { providerId, model, baseUrl: resolveBaseUrl(descriptor, pc.baseUrl), apiKey };
+}
+
+export interface UsageRecord {
+  ts: string;
+  task: Task;
+  provider: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  latencyMs: number;
+  success: boolean;
+  errorKind?: ErrorKind;
+  estimatedCost: null; // Never invent pricing.
+}
+
+export async function recordUsage(record: UsageRecord): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.local.get([USAGE_KEY], (r: any) => {
+      const list: UsageRecord[] = r?.[USAGE_KEY] || [];
+      list.push(record);
+      const trimmed = list.slice(-500);
+      chrome.storage.local.set({ [USAGE_KEY]: trimmed }, resolve);
+    });
+  });
+}
+
+export async function getUsage(): Promise<UsageRecord[]> {
+  return new Promise((resolve) => {
+    chrome.storage.local.get([USAGE_KEY], (r: any) => resolve(r?.[USAGE_KEY] || []));
+  });
+}
+
+export interface Generated {
+  success: boolean;
+  content: string;
+  usage: { promptTokens: number; completionTokens: number; totalTokens: number };
+  servedBy: { provider: string; model: string };
+  fallbackUsed: boolean;
+  notice?: string;
+  errorKind?: ErrorKind;
+  message?: string;
+}
+
+async function attempt(target: Target, task: Task, system: string, user: string, config: AIConfig): Promise<Generated> {
+  const descriptor = getProvider(target.providerId);
+  if (!descriptor) throw new Error("Unknown provider");
+  const started = Date.now();
+  const { url, init } = buildChatRequest({
+    provider: descriptor,
+    baseUrl: target.baseUrl,
+    apiKey: target.apiKey || "",
+    model: target.model,
+    system,
+    user,
+    temperature: config.temperature,
+    maxTokens: config.maxTokens,
+    timeoutMs: config.timeoutMs,
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    const text = await response.text();
+    if (!response.ok) {
+      const kind = classifyAIError(response.status, text, undefined, descriptor.requiresKey);
+      const err: any = new Error(friendlyError(kind, response.status));
+      err.kind = kind;
+      err.status = response.status;
+      throw err;
+    }
+    const parsed = parseChatResponse(descriptor.chatStyle, JSON.parse(text));
+    if (!parsed.content) {
+      const err: any = new Error("The provider returned an empty response.");
+      err.kind = "invalid_json";
+      throw err;
+    }
+    await recordUsage({
+      ts: new Date().toISOString(), task, provider: target.providerId, model: target.model,
+      ...parsed.usage, latencyMs: Date.now() - started, success: true, estimatedCost: null,
+    });
+    return {
+      success: true,
+      content: parsed.content,
+      usage: parsed.usage,
+      servedBy: { provider: target.providerId, model: target.model },
+      fallbackUsed: false,
+    };
+  } catch (error: any) {
+    const kind: ErrorKind = error.kind || classifyAIError(error.status ?? null, "", error);
+    await recordUsage({
+      ts: new Date().toISOString(), task, provider: target.providerId, model: target.model,
+      promptTokens: 0, completionTokens: 0, totalTokens: 0,
+      latencyMs: Date.now() - started, success: false, errorKind: kind, estimatedCost: null,
+    });
+    error.kind = kind;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Generate a response with at most one fallback attempt. Never retries invalid keys. */
+export async function generateWithRouter(
+  task: Task,
+  system: string,
+  user: string,
+  configOverride?: Partial<AIConfig>
+): Promise<Generated> {
+  const base = await getAIConfig();
+  const config = { ...base, ...configOverride } as AIConfig;
+  const primary = await resolveTarget(task, config);
+  if (!primary) {
+    return {
+      success: false, content: "", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      servedBy: { provider: "", model: "" }, fallbackUsed: false,
+      errorKind: "unconfigured", message: "No configured model is available for this task. Add a provider in AI Settings.",
+    } as Generated;
+  }
+
+  try {
+    let result = await attempt(primary, task, system, user, config);
+    return result;
+  } catch (primaryError: any) {
+    // Never retry an invalid key or insufficient credits.
+    if (!isRetryable(primaryError.kind as ErrorKind) || !config.fallbackProvider || config.fallbackProvider === primary.providerId) {
+      return {
+        success: false, content: "", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+        servedBy: { provider: primary.providerId, model: primary.model }, fallbackUsed: false,
+        errorKind: primaryError.kind, message: primaryError.message || friendlyError(primaryError.kind, primaryError.status),
+      };
+    }
+    const fallbackTarget = await resolveTarget("career_assistant", { ...config, activeProvider: config.fallbackProvider, fallbackProvider: null });
+    if (!fallbackTarget || fallbackTarget.providerId === primary.providerId) {
+      return {
+        success: false, content: "", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+        servedBy: { provider: primary.providerId, model: primary.model }, fallbackUsed: false,
+        errorKind: primaryError.kind, message: primaryError.message || friendlyError(primaryError.kind, primaryError.status),
+      };
+    }
+    try {
+      const result = await attempt(fallbackTarget, task, system, user, config);
+      return {
+        ...result,
+        fallbackUsed: true,
+        notice: `Primary model failed (${primaryError.kind}); completed with ${fallbackTarget.providerId} / ${fallbackTarget.model}.`,
+      };
+    } catch (fallbackError: any) {
+      return {
+        success: false, content: "", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+        servedBy: { provider: primary.providerId, model: primary.model }, fallbackUsed: true,
+        errorKind: fallbackError.kind || primaryError.kind,
+        message: `Primary and fallback models both failed: ${fallbackError.message}`,
+      };
+    }
+  }
+}
+
+export interface UsageSummary {
+  requestsToday: number;
+  totalRequests: number;
+  failedRequests: number;
+  totalTokens: number;
+  averageLatencyMs: number;
+  byProvider: Record<string, number>;
+  byTask: Record<string, number>;
+  estimatedCost: null;
+}
+
+export function summarizeUsage(records: UsageRecord[]): UsageSummary {
+  const today = new Date().toISOString().slice(0, 10);
+  const byProvider: Record<string, number> = {};
+  const byTask: Record<string, number> = {};
+  let todayCount = 0, failed = 0, tokens = 0, latency = 0;
+  for (const r of records) {
+    if (r.ts.slice(0, 10) === today) todayCount++;
+    if (!r.success) failed++;
+    tokens += r.totalTokens || 0;
+    latency += r.latencyMs || 0;
+    byProvider[r.provider] = (byProvider[r.provider] || 0) + 1;
+    byTask[r.task] = (byTask[r.task] || 0) + 1;
+  }
+  return {
+    requestsToday: todayCount,
+    totalRequests: records.length,
+    failedRequests: failed,
+    totalTokens: tokens,
+    averageLatencyMs: records.length ? Math.round(latency / records.length) : 0,
+    byProvider,
+    byTask,
+    estimatedCost: null,
+  };
+}

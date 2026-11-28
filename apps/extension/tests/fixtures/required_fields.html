@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head><title>Required Field Validation</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Required Field Validation</h1>
+<p>Submit the form with required fields empty to test validation.</p>
+<form id="validation-form">
+  <div class="field">
+    <label for="req-name">Full Name <strong>*</strong></label>
+    <input type="text" id="req-name" name="fullName" required>
+    <span class="error" id="req-name-error"></span>
+  </div>
+  <div class="field">
+    <label for="req-email">Email <strong>*</strong></label>
+    <input type="email" id="req-email" name="email" required>
+    <span class="error" id="req-email-error"></span>
+  </div>
+  <div class="field">
+    <label for="opt-phone">Phone (optional)</label>
+    <input type="tel" id="opt-phone" name="phone">
+  </div>
+  <button type="submit">Submit</button>
+</form>
+<script>
+  const form = document.getElementById('validation-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('req-name');
+    const email = document.getElementById('req-email');
+    let isValid = true;
+
+    if (!name.value.trim()) {
+      document.getElementById('req-name-error').textContent = 'Name is required';
+      isValid = false;
+    }
+    if (!email.value.trim()) {
+      document.getElementById('req-email-error').textContent = 'Email is required';
+      isValid = false;
+    }
+    if (isValid) {
+      const data = new FormData(form);
+      const res = await fetch('/submit', { method: 'POST', body: data });
+      alert(res.ok ? 'Submitted!' : 'Failed');
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+"""User (auth + profile + preferences) services."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy import desc, func
+from sqlalchemy.orm import Session
+
+from .. import models, schemas
+from ..core import security
+
+
+def get(db: Session, user_id: Optional[int] = None, email: Optional[str] = None) -> Optional[models.User]:
+    q = db.query(models.User).filter(models.User.is_deleted != True)  # noqa: E712
+    if user_id is not None:
+        q = q.filter(models.User.id == user_id)
+    if email:
+        q = q.filter(models.User.email == email)
+    return q.first()
+
+
+def get_by_id(db: Session, user_id: int) -> Optional[models.User]:
+    return get(db, user_id=user_id)
+
+
+def get_by_email(db: Session, email: str) -> Optional[models.User]:
+    return get(db, email=email)
+
+
+def create(db: Session, payload: schemas.UserCreate) -> models.User:
+    # Normalize email to lowercase
+    email = payload.email.lower()
+    if get_by_email(db, email):
+        raise ValueError(f"User with email {email!r} already exists")
+    user = models.User(
+        email=email,
+        password_hash=security.hash_password(payload.password),
+        role="user",
+        is_email_verified=True,
+    )
+    db.add(user)
+    # Flush to assign the user id before linking the profile
+    db.flush()
+    if payload.full_name:
+        user_profile = models.UserProfile(user_id=user.id, full_name=payload.full_name)
+        db.add(user_profile)
+    return user
+
+
+def authenticate(db: Session, email: str, password: str) -> Optional[models.User]:
+    user = get_by_email(db, email.lower())
+    if not user:
+        return None
+    if not security.verify_password(password, user.password_hash):
+        return None
+    return user
+
+
+def update(db: Session, db_user: models.User, payload: schemas.UserUpdate) -> models.User:
+    if payload.email is not None:
+        db_user.email = payload.email.lower()
+    if payload.password is not None:
+        db_user.password_hash = security.hash_password(payload.password)
+    if payload.role is not None:
+        db_user.role = payload.role
+    if payload.is_active is not None:
+        db_user.is_active = payload.is_active
+    if payload.is_email_verified is not None:
+        db_user.is_email_verified = payload.is_email_verified
+    return db_user
+
+
+def list_with_pagination(db: Session, page: int = 1, page_size: int = 20) -> List[models.User]:
+    return (
+        db.query(models.User)
+        .filter(models.User.is_deleted != True)
+        .order_by(desc(models.User.created_at))
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+
+def list_users(db: Session, page: int = 1, page_size: int = 20) -> List[models.User]:
+    return list_with_pagination(db, page, page_size)
+
+
+# --------------------------------------------------------------------------- #
+# Profile
+# --------------------------------------------------------------------------- #
+def profile_get_by_user(db: Session, user_id: int) -> Optional[models.UserProfile]:
+    return db.query(models.UserProfile).filter(models.UserProfile.user_id == user_id, models.UserProfile.is_deleted != True).first()  # noqa: E712
+
+
+def profile_upsert(db: Session, user_id: int, obj_in: schemas.UserProfileCreate) -> Tuple[models.UserProfile, bool]:
+    p = profile_get_by_user(db, user_id)
+    if p is None:
+        p = models.UserProfile(user_id=user_id)
+        db.add(p)
+        created = True
+    for field, value in obj_in.model_dump(exclude_none=True).items():
+        setattr(p, field, value)
+    return p, created
+
+
+# --------------------------------------------------------------------------- #
+# Preferences
+# --------------------------------------------------------------------------- #
+def preferences_get_by_user(db: Session, user_id: int) -> Optional[models.CandidatePreferences]:
+    return (
+        db.query(models.CandidatePreferences)
+        .filter(models.CandidatePreferences.user_id == user_id)
+        .first()
+    )
+
+
+def preferences_upsert(db: Session, user_id: int, obj_in: schemas.PreferencesUpdate) -> Tuple[models.CandidatePreferences, bool]:
+    pref = preferences_get_by_user(db, user_id)
+    if pref is None:
+        pref = models.CandidatePreferences(user_id=user_id)
+        db.add(pref)
+        created = True
+    for field, value in obj_in.model_dump(exclude_none=True).items():
+        setattr(pref, field, value)
+    return pref, created

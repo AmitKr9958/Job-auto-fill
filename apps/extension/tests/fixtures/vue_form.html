@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head><title>Vue Form Controls</title></head>
+<body style="font-family: sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px;">
+<h1>Vue Form Controls Demo</h1>
+<p>Vue 3 Composition API form with v-model.</p>
+<div id="app">
+  <h1>Vue Form</h1>
+  <form>
+    <input v-model="fullName" placeholder="Full Name" />
+    <input v-model="email" type="email" placeholder="Email" />
+    <select v-model="skills" multiple>
+      <option value="js">JavaScript</option>
+      <option value="py">Python</option>
+      <option value="java">Java</option>
+    </select>
+    <button type="submit" @click.prevent="submit">Submit</button>
+  </form>
+</div>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script>
+const { createApp, ref } = Vue;
+
+createApp({
+  setup() {
+    const fullName = ref('');
+    const email = ref('');
+    const skills = ref([]);
+    const submit = () => {
+      fetch('/submit', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ fullName: fullName.value, email: email.value, skills: skills.value }) });
+    };
+    return { fullName, email, skills, submit };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>

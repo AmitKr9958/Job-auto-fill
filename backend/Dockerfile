@@ -1,0 +1,27 @@
+# AI JobPilot Pro — Backend Dockerfile
+
+# Stage 1: builder (deps + native wheels)
+FROM python:3.12-slim AS builder
+WORKDIR /builder
+COPY backend/requirements.txt /builder/requirements.txt
+RUN pip install --no-cache-dir --prefix=/install -r /builder/requirements.txt
+
+# Stage 2: runtime (slim, small)
+FROM python:3.12-slim AS runtime
+ENV PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY backend/app /app/app
+COPY backend/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt --prefix=/install \
+ && ln -sf /usr/local/bin/uvicorn /usr/local/bin/uvicorn-entrypoint \
+ && cat /app/requirements.txt >/dev/null
+
+# Non-root user
+RUN useradd --create-home --shell /bin/bash appuser \
+ && chown -R appuser:appuser /app /usr/local
+USER appuser
+
+EXPOSE 8000
+# Production entrypoint: replace with `alembic upgrade head` before deploy
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]

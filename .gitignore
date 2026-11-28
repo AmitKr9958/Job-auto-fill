@@ -1,0 +1,26 @@
+# Root .gitignore — AI JobPilot Pro
+node_modules/
+dist/
+build/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+*.db
+*.sqlite
+*.log
+.env
+.env.*
+*.key
+*.pem
+releases/*.zip
+AppData/
+.DS_Store
+.idea/
+.vscode/
+
+# Windows reserved-name artifacts
+nul
+**/nul

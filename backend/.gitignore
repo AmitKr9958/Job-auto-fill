@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Env / secrets
+.env
+*.key
+*.pem
+.secrets
+
+# DB & artefacts
+*.sqlite
+*.db
+data/artifacts/
+logs/*.log
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

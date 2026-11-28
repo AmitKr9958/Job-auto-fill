@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head><title>Resume Upload</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Resume Upload</h1>
+<p>Upload your resume (PDF, DOCX). Browsers require user interaction for file selection.</p>
+<form id="upload-form">
+  <div class="field">
+    <label for="resume-upload">Resume <strong>*</strong></label>
+    <input type="file" id="resume-upload" name="resume" accept=".pdf,.docx" required>
+  </div>
+  <div class="field">
+    <label for="upload-purpose">Purpose</label>
+    <select id="upload-purpose" name="purpose">
+      <option value="general">General Application</option>
+      <option value="referral">Referral</option>
+      <option value="reapplication">Reinstatement</option>
+    </select>
+  </div>
+  <button type="submit">Upload</button>
+</form>
+<div id="upload-status" style="margin-top:12px;color:#666"></div>
+<script>
+  document.getElementById('upload-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const status = document.getElementById('upload-status');
+    const formData = new FormData(e.target);
+    status.textContent = 'Uploading...';
+    const res = await fetch('/submit', { method: 'POST', body: formData });
+    status.textContent = res.ok ? 'Upload complete' : 'Upload failed';
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+<head><title>Unusual Field Names</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Form with Unusual Field Names</h1>
+<form id="weird-form">
+  <div class="field">
+    <label for="fn">Full Name (fn)</label>
+    <input type="text" id="fn" name="fn" data-custom="user_name">
+  </div>
+  <div class="field">
+    <label for="em">Email Address (em)</label>
+    <input type="email" id="em" name="em" data-custom="user_email">
+  </div>
+  <div class="field">
+    <label for="ph">Phone Number (ph)</label>
+    <input type="tel" id="ph" name="ph" data-custom="user_phone">
+  </div>
+  <div class="field">
+    <label for="exp">Experience (exp)</label>
+    <input type="number" id="exp" name="exp" data-custom="years_experience">
+  </div>
+  <button type="submit">Submit</button>
+</form>
+<script>
+  document.getElementById('weird-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/submit', { method: 'POST', body: new FormData(e.target) });
+    alert(res.ok ? 'Submitted!' : 'Failed');
+  });
+</script>
+</body>
+</html>

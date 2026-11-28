@@ -1,0 +1,74 @@
+"""Central configuration for the backend (pydantic-settings)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Annotated, List
+
+from pydantic import field_validator, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
+    )
+
+    # App identity
+    PROJECT_NAME: str = "AI JobPilot Pro"
+    VERSION: str = "1.0.0"
+    ENVIRONMENT: Annotated[str, Field(default="development")] = "development"
+
+    # Connection strings
+    DATABASE_URL: Annotated[
+        str,
+        Field(
+            default="postgresql+psycopg2://jobpilot:jobpilot@localhost:5432/jobpilot"
+        ),
+    ] = "postgresql+psycopg2://jobpilot:jobpilot@localhost:5432/jobpilot"
+    REDIS_URL: Annotated[str, Field(default="redis://localhost:6379/0")] = "redis://localhost:6379/0"
+
+    # Secrets & auth
+    SECRET_KEY: Annotated[str, Field(default="change-me-in-production")] = "change-me-in-production"
+    ALGORITHM: Annotated[str, Field(default="HS256")] = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: Annotated[int, Field(default=30)] = 30
+
+    # CORS (Frontend Origin) — stored as a list
+    BACKEND_CORS_ORIGINS: Annotated[List[str], Field(default=["http://localhost:3000", "http://localhost:5173"])] = (
+        ["http://localhost:3000", "http://localhost:5173"]
+    )
+
+    # Local dev convenience (set CREATE_ALL_ON_START=false in production; migrations own DDL)
+    CREATE_ALL_ON_START: Annotated[bool, Field(default=True)] = True
+
+    # Artefacts (encrypted resums, OCR exports, engagement reports)
+    ARTIFACTS_DIR: Annotated[str, Field(default="data/artifacts")] = "data/artifacts"
+
+    # AI provider (Ollama / OpenAI-compatible; optional)
+    AI_PROVIDER: Annotated[str, Field(default="ollama")] = "ollama"
+    AI_BASE_URL: Annotated[str, Field(default="http://127.0.0.1:11434/v1")] = "http://127.0.0.1:11434/v1"
+    AI_MODEL: Annotated[str, Field(default="gemma4:12b")] = "gemma4:12b"
+    AI_TIMEOUT_SECONDS: Annotated[int, Field(default=90)] = 90
+    AI_FALLBACK_MODE: Annotated[str, Field(default="template")] = "template"
+
+    # Job discovery config (mirrors the existing job-agent policy)
+    MAX_JOB_AGE_DAYS: Annotated[int, Field(default=7)] = 7
+    HIGH_RELEVANCE_THRESHOLD: Annotated[float, Field(default=0.70)] = 0.70
+    MEDIUM_RELEVANCE_THRESHOLD: Annotated[float, Field(default=0.40)] = 0.40
+
+    @field_validator("BACKEND_CORS_ORIGINS", mode="before")
+    @classmethod
+    def split_cors(cls, v) -> List[str]:
+        if isinstance(v, str):
+            return [o.strip() for o in v.split(",") if o.strip()]
+        return v
+
+    @property
+    def artifacts_path(self) -> Path:
+        p = Path(self.ARTIFACTS_DIR)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+
+settings = Settings()

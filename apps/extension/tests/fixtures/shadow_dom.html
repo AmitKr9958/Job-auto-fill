@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head><title>Shadow DOM Form</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Shadow DOM Form</h1>
+<p>Form inside a Shadow DOM with encapsulated styles.</p>
+<div id="host" style="border: 1px solid #ccc; padding: 20px; margin-bottom: 20px;"></div>
+<script>
+  class ShadowForm extends HTMLElement {
+    constructor() {
+      super();
+      const shadow = this.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <style>
+          :host { font-family: sans-serif; padding: 16px; border: 1px solid #ccc; border-radius: 8px; }
+          h1 { color: #333; }
+          input { width: 100%; padding: 8px; margin: 4px 0; box-sizing: border-box; }
+          button { padding: 8px 16px; background: #6366f1; color: white; border: none; border-radius: 4px; cursor: pointer; }
+          button:hover { background: #4f46e5; }
+          .field { margin-bottom: 16px; }
+          label { display: block; font-size: 14px; color: #666; margin-bottom: 4px; }
+        </style>
+        <h1>Application Form (Shadow DOM)</h1>
+        <div class="field">
+          <label>Full Name *</label>
+          <input type="text" id="shadow-name" name="fullName" required>
+        </div>
+        <div class="field">
+          <label>Email *</label>
+          <input type="email" id="shadow-email" name="email" required>
+        </div>
+        <div class="field">
+          <label>Phone</label>
+          <input type="tel" id="shadow-phone" name="phone">
+        </div>
+        <button id="shadow-submit" type="button">Submit</button>
+      `;
+      shadow.querySelector('#shadow-submit').addEventListener('click', () => {
+        const data = {
+          fullName: shadow.querySelector('#shadow-name').value,
+          email: shadow.querySelector('#shadow-email').value,
+          phone: shadow.querySelector('#shadow-phone').value
+        };
+        fetch('/submit', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
+      });
+    }
+  }
+  customElements.define('shadow-form', ShadowForm);
+  const host = document.getElementById('host');
+  host.innerHTML = '<shadow-form></shadow-form>';
+</script>
+</body>
+</html>

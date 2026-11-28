@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head><title>Angular Form Controls</title></head>
+<body style="font-family: sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px;">
+<h1>Angular Form Controls Demo</h1>
+<p>Angular form with reactive controls and validation.</p>
+<div id="root"></div>
+<script src="https://unpkg.com/@angular/core@15/core.js"></script>
+<script src="https://unpkg.com/@angular/common@15/common.js"></script>
+<script src="https://unpkg.com/@angular/forms@15/forms.js"></script>
+<script src="https://unpkg.com/@angular/platform-browser-dynamic@15/platform-browser-dynamic.js"></script>
+<script>
+const { Component, NgModel, FormsModule, ReactiveFormsModule, FormBuilder, Validators } = ng.core
+  .Component({ selector: 'app-root', template: `
+    <h1>Angular Reactive Form</h1>
+    <form [formGroup]="form" (ngSubmit)="onSubmit()">
+      <input formControlName="fullName" placeholder="Full Name" />
+      <div *ngIf="form.get('fullName')?.invalid && form.get('fullName')?.touched" style="color:red">Name is required</div>
+      <input formControlName="email" type="email" placeholder="Email" />
+      <div *ngIf="form.get('email')?.invalid && form.get('email')?.touched" style="color:red">Valid email required</div>
+      <input formControlName="phone" placeholder="Phone" />
+      <select formControlName="skills" multiple>
+        <option value="js">JavaScript</option>
+        <option value="py">Python</option>
+        <option value="java">Java</option>
+      </select>
+      <button type="submit">Submit</button>
+    </form>
+  `})
+  class AppComponent {
+    form;
+    constructor(fb: FormBuilder) {
+      this.form = fb.group({
+        fullName: ['', Validators.required],
+        email: ['', [Validators.required, Validators.email]],
+        phone: [''],
+        skills: ['']
+      });
+    }
+    onSubmit() {
+      if (this.form.valid) {
+        fetch('/submit', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(this.form.value) });
+      }
+    }
+  }
+
+const { NgModule } = ng.core;
+const { BrowserModule } = ng.platformBrowser;
+@NgModule({
+  imports: [BrowserModule, FormsModule, ReactiveFormsModule],
+  declarations: [AppComponent],
+  bootstrap: [AppComponent]
+})
+class AppModule {}
+ng.platformBrowserDynamic().platformBrowserDynamic().bootstrapModule(AppModule);
+</script>
+</body>
+</html>

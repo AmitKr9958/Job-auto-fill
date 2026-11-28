@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head><title>Custom Controls</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px;">
+<h1>Custom Dropdowns & Autocomplete</h1>
+<form id="custom-form">
+  <div class="field">
+    <label for="custom-dropdown">Custom Dropdown</label>
+    <div id="custom-dropdown" style="position:relative">
+      <input id="dropdown-input" type="text" placeholder="Select a city..." readonly>
+      <div id="dropdown-list" style="display:none;position:absolute;top:100%;left:0;right:0;background:white;border:1px solid #ccc;border-top:none;max-height:200px;overflow-y:auto">
+        <div class="option" data-value="new-york">New York</div>
+        <div class="option" data-value="london">London</div>
+        <div class="option" data-value="tokyo">Tokyo</div>
+        <div class="option" data-value="sydney">Sydney</div>
+        <div class="option" data-value="paris">Paris</div>
+      </div>
+    </div>
+  </div>
+  <div class="field">
+    <label for="autocomplete">Autocomplete</label>
+    <input id="autocomplete" type="text" placeholder="Start typing a programming language...">
+  </div>
+  <button type="submit">Submit</button>
+</form>
+<script>
+  // Custom dropdown
+  const dropdownInput = document.getElementById('dropdown-input');
+  const dropdownList = document.getElementById('dropdown-list');
+  dropdownInput.addEventListener('click', () => {
+    dropdownList.style.display = dropdownList.style.display === 'none' ? 'block' : 'none';
+  });
+  dropdownList.addEventListener('click', (e) => {
+    if (e.target.classList.contains('option')) {
+      dropdownInput.value = e.target.textContent;
+      dropdownList.style.display = 'none';
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#custom-dropdown')) {
+      dropdownList.style.display = 'none';
+    }
+  });
+
+  // Autocomplete
+  const autocomplete = document.getElementById('autocomplete');
+  const languages = ['JavaScript', 'TypeScript', 'Python', 'Java', 'C++', 'C#', 'Go', 'Rust', 'PHP', 'Ruby'];
+  autocomplete.addEventListener('input', () => {
+    const val = autocomplete.value.toLowerCase();
+    dropdownList.style.display = 'none';
+    languages.forEach(l => {
+      const existing = dropdownList.querySelector(`[data-value="${l.toLowerCase()}"]`);
+      if (val && l.toLowerCase().includes(val)) {
+        if (!existing) {
+          const div = document.createElement('div');
+          div.className = 'option';
+          div.dataset.value = l.toLowerCase();
+          div.textContent = l;
+          div.addEventListener('click', () => {
+            autocomplete.value = l;
+            dropdownList.style.display = 'none';
+          });
+          dropdownList.appendChild(div);
+        }
+      } else if (existing) {
+        existing.remove();
+      }
+    });
+  });
+</script>
+</body>
+</html>
