@@ -1,7 +1,7 @@
 # FINAL PRODUCTION READINESS REPORT — AI JobPilot Pro v3.0
 
 **Audit timestamp:** 2026-11-28 (IST) · **Branch:** `release/hardening-v3` @ `12790ea`
-**Release candidate:** `releases/ai-jobpilot-pro-v3.0.0-rc1.zip` · **SHA-256:** `704ecbdae13eb351c04d68f265d88d3f60cd91bc621161260b4dd408f8f31007`
+**Release candidate:** `releases/ai-jobpilot-pro-v3.0.0-rc1.zip` · **SHA-256:** `f9d00e0bc9320292d3e4938597d82d3fb8725bfcf61c5ace52830685431b9012`
 **Decision:** **CONDITIONAL GO** — with documented limitations (no GO, no NO-GO).
 
 ---
@@ -42,7 +42,7 @@ Two categories of items block a GO decision:
 ## Build & packaging (verified)
 
 - `node build.mjs` exit 0; 6 bundles; fresh rebuild hashes == release-candidate dist hashes
-- ZIP: 12 entries; `testzip` OK; manifest version 3.0.0-rc1 MV3; SHA-256 recorded
+- ZIP: 12 entries; `testzip` OK; manifest version 3.0.0 MV3; SHA-256 recorded
 - Clean-directory extraction: no missing files
 
 ## Testing summary (counts)
@@ -63,4 +63,4 @@ Two categories of items block a GO decision:
 
 ## Conclusion
 
-**CONDITIONAL GO.** Core extension functionality (build, message bus, dashboard, security, offline units) is verified on release candidate v3.0.0-rc1. Critical user-facing limitations remain (backend harness defect, AI live-provider verification, live ATS). **Not a GO** until the backend harness defect is resolved to a passing suite, and **not NO-GO** because every remaining item is a documented, non-code-blocking environmental/verification gap or a committed defect remediation.
+**CONDITIONAL GO.** Core extension functionality (build, message bus, dashboard, security, offline units) is verified on release candidate v3.0.0. Critical user-facing limitations remain (backend harness defect, AI live-provider verification, live ATS). **Not a GO** until the backend harness defect is resolved to a passing suite, and **not NO-GO** because every remaining item is a documented, non-code-blocking environmental/verification gap or a committed defect remediation.

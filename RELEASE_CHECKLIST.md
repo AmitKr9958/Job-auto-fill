@@ -1,7 +1,7 @@
 # RELEASE CHECKLIST — AI JobPilot Pro v3.0-rc1
 
 **Target:** `releases/ai-jobpilot-pro-v3.0.0-rc1.zip`
-**SHA-256:** `704ecbdae13eb351c04d68f265d88d3f60cd91bc621161260b4dd408f8f31007`
+**SHA-256:** `f9d00e0bc9320292d3e4938597d82d3fb8725bfcf61c5ace52830685431b9012`
 **Branch:** `release/hardening-v3` @ `12790ea`
 
 ## Pre-build (verified)
@@ -11,9 +11,9 @@
 - [x] `npm audit --omit=dev` → 0 vulnerabilities
 
 ## Packaging (verified)
-- [x] `releases/ai-jobpilot-pro-v3.0.0-rc1.zip` created (12 entries)
+- [x] `releases/ai-jobpilot-pro-v3.0.0.zip` created (12 entries)
 - [x] ZIP integrity (`testzip` = OK)
-- [x] Manifest parsed: version 3.0.0-rc1, MV3, AI JobPilot Pro
+- [x] Manifest parsed: version 3.0.0, MV3, AI JobPilot Pro
 - [x] No missing required files (6 bundles + 3 HTML + manifest + icons)
 - [x] SHA-256 checksum recorded and compared against tested build
 

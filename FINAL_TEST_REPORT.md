@@ -47,7 +47,7 @@
 **Message/integration suites (v3 branch):**
 | Suite | Result |
 |---|---|
-| v21-fix-check | 8/8 PASS (`RESUME_OPTIMIZE`, `COVER_LETTER_GENERATE` short-input guard, `manifest version `v3.0.0-rc1, dashboard 10 panels, 0 page errors) |
+| v21-fix-check | 8/8 PASS (`RESUME_OPTIMIZE`, `COVER_LETTER_GENERATE` short-input guard, `manifest version `v3.0.0, dashboard 10 panels, 0 page errors) |
 | v2-integration | 12/12 PASS |
 | v3-milestone1-browser | 8/8 PASS (`V3_MATCH_SCORE=49 cat=low` grounded) |
 | ai-backend | 4: **2 FAIL:** (`AI screening answer: CORS 403` — environment/Ollama origin; `Backend sync stores jobs: Failed to fetch` — backend unreachable on this host — both correctly structured as `cors`/`provider_unavailable`); 2 PASS (storage read 16 records; unreachable backend handled without crash) |
@@ -95,3 +95,12 @@
 | Extension integration/message suites | 27 | 21 | 2 | 0 | 0 | 4 (blocked: CDP server 9224 not running) |
 | AI provider live | 3 (Ollama health + model + probe) | 0 | 0 | 3 | 0 | 10 hosted/LMStudio |
 | Security | 4 | 4 | 0 | 0 | 0 | 0 |
+
+## 7. Release candidate ZIP
+
+- **Path:** `releases/ai-jobpilot-pro-v3.0.0-rc1.zip`
+- **Size:** 356,745 bytes
+- **SHA-256:** `f9d00e0bc9320292d3e4938597d82d3fb8725bfcf61c5ace52830685431b9012`
+- **Manifest version:** `3.0.0` (MV3, valid for Chrome extensions)
+- **ZIP integrity:** `testzip` = OK (12 entries)
+- **Determinism:** fresh `node build.mjs` rebuild produces identical `dist` bundle hashes to the packaged release candidate.

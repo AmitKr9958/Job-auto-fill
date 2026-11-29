@@ -135,7 +135,7 @@ function Dashboard() {
     <style>{css}</style>
     <div className="app">
       <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">JP</div><div><div className="brand-name">JobPilot Pro</div><div className="brand-sub">Command Center · 3.0-rc1</div></div></div>
+        <div className="brand"><div className="brand-mark">JP</div><div><div className="brand-name">JobPilot Pro</div><div className="brand-sub">Command Center · 3.0</div></div></div>
         <nav className="nav">
           {NAV.map(n => <div key={n.id} className={`nav-item ${n.id === panel ? "active" : ""}`} onClick={() => setPanel(n.id)}><span className="nav-icon">{n.icon}</span>{n.label}</div>)}
         </nav>

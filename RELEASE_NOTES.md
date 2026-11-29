@@ -1,8 +1,8 @@
 # RELEASE NOTES — AI JobPilot Pro v3.0-rc1
 
 **Release candidate:** `releases/ai-jobpilot-pro-v3.0.0-rc1.zip`
-**Branch:** `release/hardening-v3` @ HEAD `12790ea` · **Built:** 2026-11-28 (IST) · **SHA-256:** `704ecbdae13eb351c04d68f265d88d3f60cd91bc621161260b4dd408f8f31007`
-**Extension version inside:** 3.0.0-rc1 (MV3, 6 bundles) — release candidate v3.0.0-rc1.
+**Branch:** `release/hardening-v3` @ HEAD `12790ea` · **Built:** 2026-11-28 (IST) · **SHA-256:** `f9d00e0bc9320292d3e4938597d82d3fb8725bfcf61c5ace52830685431b9012`
+**Extension version inside:** 3.0.0 (MV3, 6 bundles) — release candidate v3.0.0.
 
 ## What is new in this hardening cycle (relative to v2.0.0)
 
@@ -33,11 +33,11 @@
 
 ## Rollout recommendations
 
-- Load `ai-jobpilot-pro-v3.0.0-rc1.zip` in Developer Mode for user testing.
+- Load `ai-jobpilot-pro-v3.0.0.zip` in Developer Mode for user testing.
 - Fix P0/P1 items in `KNOWN_LIMITATIONS.md` (backend harness defect is mitigated but root cause open; Ollama `OLLAMA_ORIGINS` + AI key configuration required; dashboard panel re-verification).
 - Publish only after the conditional conditions are satisfied.
 
 ## Rollback plan
 
 - `releases/ai-jobpilot-pro-v1.0.0.zip` (269,545 B) and `releases/ai-jobpilot-pro-v2.0.0.zip` (343,047 B) are preserved and untouched.
-- v3.0.0-rc1 is the release-candidate packaging artifact; extension version declared as 3.0.0-rc1 (MV3 manifest).
+- v3.0.0 is the release-candidate packaging artifact; extension version declared as 3.0.0 (MV3 manifest).

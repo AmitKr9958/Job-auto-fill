@@ -1,6 +1,6 @@
 # INSTALLATION AND USER GUIDE — AI JobPilot Pro v3.0-rc1
 
-**Branch for this guide:** `release/hardening-v3` @ HEAD `12790ea`. Release candidate ZIP produced: `releases/ai-jobpilot-pro-v3.0.0-rc1.zip`.
+**Branch for this guide:** `release/hardening-v3` @ HEAD `12790ea`. Release candidate ZIP produced: `releases/ai-jobpilot-pro-v3.0.0.zip`.
 **Last updated:** 2026-11-28 (IST). Nothing in this guide describes capabilities that have not been verified in this session.
 
 ## 1. What is inside this release candidate
@@ -11,11 +11,11 @@
 
 ## 2. Installing the release candidate (developer mode)
 
-1. Extract `ai-jobpilot-pro-v3.0.0-rc1.zip` into a folder (the ZIP contains the extension root: `manifest.json`, `background.js`, `content.js`, `dashboard.js`, `popup.js`, `side_panel.js`, `ai-settings.js`, `*.html`, `icons/`).
+1. Extract `ai-jobpilot-pro-v3.0.0.zip` into a folder (the ZIP contains the extension root: `manifest.json`, `background.js`, `content.js`, `dashboard.js`, `popup.js`, `side_panel.js`, `ai-settings.js`, `*.html`, `icons/`).
 2. Open Chrome/Edge → `chrome://extensions` / `edge://extensions`.
 3. Enable **Developer mode** (toggle top-right).
 4. Click **Load unpacked** and select the extracted folder.
-5. Confirm: manifest `version: 3.0.0-rc1`, `name: AI JobPilot Pro`, MV3 service worker type module; all 6 bundles listed.
+5. Confirm: manifest `version: 3.0.0`, `name: AI JobPilot Pro`, MV3 service worker type module; all 6 bundles listed.
 
 ## 3. First-run workflow (verified)
 
