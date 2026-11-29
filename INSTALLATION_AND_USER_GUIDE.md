@@ -15,7 +15,7 @@
 2. Open Chrome/Edge → `chrome://extensions` / `edge://extensions`.
 3. Enable **Developer mode** (toggle top-right).
 4. Click **Load unpacked** and select the extracted folder.
-5. Confirm: manifest `version: 2.0.0`, `name: AI JobPilot Pro`, MV3 service worker type module; all 6 bundles listed.
+5. Confirm: manifest `version: 3.0.0-rc1`, `name: AI JobPilot Pro`, MV3 service worker type module; all 6 bundles listed.
 
 ## 3. First-run workflow (verified)
 
