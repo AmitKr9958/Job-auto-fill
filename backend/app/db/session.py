@@ -11,11 +11,11 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
-from app import config
+from backend.app.config import settings  # noqa: E402
 from urllib.parse import urlparse, urlunparse
 
 # Synchronous engine (for Alembic + sync scripts) + async engine (for the app).
-_settings = config.settings
+_settings = settings
 _db_url = _settings.DATABASE_URL
 
 if _db_url.startswith("sqlite"):
@@ -30,14 +30,14 @@ engine = create_engine(
     _sync_url,
     pool_pre_ping=True,
     pool_recycle=3600,
-    echo=config.settings.ENVIRONMENT == "development",
+    echo=settings.ENVIRONMENT == "development",
 )
 
 async_engine = create_async_engine(
     _async_url,
     pool_pre_ping=True,
     pool_recycle=3600,
-    echo=config.settings.ENVIRONMENT == "development",
+    echo=settings.ENVIRONMENT == "development",
 )
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

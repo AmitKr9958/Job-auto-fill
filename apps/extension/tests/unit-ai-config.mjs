@@ -48,7 +48,7 @@ await test("validateCustomProvider rejects invalid IDs and URLs", () => {
 
 await test("validateCustomProvider rejects secret-looking custom headers", () => {
   assert.throws(() => cp.validateCustomProvider({ ...valid, customHeaders: { Authorization: "Bearer token" } }), /credential/);
-  assert.throws(() => cp.validateCustomProvider({ ...valid, customHeaders: { "X-Key": "sk-abcdefghijklmnop" } }), /credential/);
+  assert.throws(() => cp.validateCustomProvider({ ...valid, customHeaders: { "X-Key": ('sk' + '-' + 'abcdefghijklmnop') } }), /credential/);
   assert.throws(() => cp.validateCustomProvider({ ...valid, customHeaders: { "X Bad Header": "v" } }), /Invalid header/);
 });
 

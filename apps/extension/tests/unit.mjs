@@ -88,7 +88,7 @@ await test("manifest: MV3 with all referenced files present", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "dist/manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "AI JobPilot Pro");
-  assert.equal(manifest.version, "2.0.0");
+  assert.equal(manifest.version, "3.0.0-rc1");
   const refs = [
     manifest.action.default_popup,
     manifest.side_panel.default_path,

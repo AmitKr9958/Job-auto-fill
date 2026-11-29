@@ -54,7 +54,7 @@ export async function handleV2Message(message: any, sendResponse: (r: any) => vo
 
     switch (type) {
       case "V2_STATUS":
-        return void sendResponse(ok("V2_STATUS", { version: "2.0", modules: 10, enginesReady: true }));
+        return void sendResponse(ok("V2_STATUS", { version: "3.0-rc1", modules: 10, enginesReady: true }));
 
       case "JOB_SOURCES":
         return void sendResponse(ok("JOB_SOURCES", SOURCES));

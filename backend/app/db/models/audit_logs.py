@@ -5,13 +5,14 @@ from __future__ import annotations
 from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text, JSON, func, UniqueConstraint, CheckConstraint
 from sqlalchemy.orm import relationship
 
-from app.db.base import Base
+from backend.app.db.base import Base
 
 
 class AuditLog(Base):
-    """Immutable audit trail of all data-modifying actions."""
+    "Immutable audit trail of all data-modifying actions."
 
     __tablename__ = "audit_logs"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)

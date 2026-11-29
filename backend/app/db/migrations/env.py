@@ -10,8 +10,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from app import config  # noqa: E402
-from app.db.base import Base  # noqa: E402
+from backend.app.config import settings  # noqa: E402
+from backend.app.db.base import Base  # noqa: E402
 from alembic import context  # noqa: E402
 
 # Alembic context (used by run_migrations_online / offline)
@@ -20,7 +20,7 @@ from alembic import context  # noqa: E402
 target_metadata = Base.metadata
 
 # Use the same engine/session strategy as the app's sync fallback path.
-settings = config.settings
+_settings = settings
 
 def get_url() -> str:
     url = settings.DATABASE_URL

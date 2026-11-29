@@ -1,6 +1,6 @@
 {
   "name": "ai-jobpilot-pro-extension",
-  "version": "1.0.0",
+  "version": "3.0.0-rc1",
   "private": true,
   "description": "AI JobPilot Pro Chrome Extension - Job Detection, Autofill & AI Answer Generation",
   "type": "module",

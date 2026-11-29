@@ -27,7 +27,7 @@
   {
     "name": "SEARCH_SAVE persists",
     "ok": true,
-    "detail": "id=747aaf14-8cb5-46cb-bf7b-40ebcbb2db27"
+    "detail": "id=59c35c4d-c56e-40d1-a0b6-8c57a9ffd6c4"
   },
   {
     "name": "SEARCH_LIST retrieves",
@@ -37,7 +37,7 @@
   {
     "name": "ANALYTICS_GET returns shape",
     "ok": true,
-    "detail": "{\"totalApplications\":5,\"byStatus\":{\"prepared\":0,\"autofilled\":0,\"awaiting_approva"
+    "detail": "{\"totalApplications\":9,\"byStatus\":{\"prepared\":0,\"autofilled\":0,\"awaiting_approva"
   },
   {
     "name": "CAREER_INTENT parses",
