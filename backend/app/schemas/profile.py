@@ -62,10 +62,8 @@ class UserProfileRead(BaseModel):
     timezone: Optional[str] = None
     bio_summary: Optional[str] = None
     avatar_url: Optional[str] = None
-    created_at: datetime
-    updated_at: datetime
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
-        from ..db.models.user_profiles import UserProfile
-
         from_attributes = True

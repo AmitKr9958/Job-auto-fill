@@ -71,8 +71,8 @@ class JobRead(BaseModel):
     expires_date: Optional[str] = None
     job_status: str = "active"
     source_reviewed: bool = False
-    created_at: datetime
-    updated_at: datetime
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from ..db.models.jobs import Job

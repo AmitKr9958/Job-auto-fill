@@ -66,9 +66,9 @@ def create(db: Session, payload: schemas.JobCreate) -> models.Job:
         posted_date=_to_date(payload.posted_date),
         expires_date=_to_date(payload.expires_date),
         job_status=payload.job_status,
-        metadata_json=payload.metadata_json,
     )
     db.add(job)
+    db.flush()  # ensure the autoincrement id is populated for the response model
     return job
 
 

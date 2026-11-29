@@ -9,6 +9,7 @@ from .automation_tasks import AutomationTask
 from .candidate_preferences import CandidatePreferences
 from .companies import Company
 from .company_career_pages import CompanyCareerPage
+from .certifications import Certification
 from .cover_letters import CoverLetter
 from .education import Education
 from .interview_preparation import InterviewPreparation

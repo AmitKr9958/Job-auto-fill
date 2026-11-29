@@ -95,6 +95,7 @@ def profile_get_by_user(db: Session, user_id: int) -> Optional[models.UserProfil
 
 def profile_upsert(db: Session, user_id: int, obj_in: schemas.UserProfileCreate) -> Tuple[models.UserProfile, bool]:
     p = profile_get_by_user(db, user_id)
+    created = False
     if p is None:
         p = models.UserProfile(user_id=user_id)
         db.add(p)

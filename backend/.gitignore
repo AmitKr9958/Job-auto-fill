@@ -3,24 +3,60 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
-build/
-dist/
 .venv/
 venv/
+dist/
+build/
 
-# Env / secrets
-.env
-*.key
-*.pem
-.secrets
+# Virtual environments
+venv/
+env/
+.venv/
 
-# DB & artefacts
-*.sqlite
-*.db
-data/artifacts/
-logs/*.log
-
-# OS / editor
-.DS_Store
-.idea/
+# IDE
 .vscode/
+.idea/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.*
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+log/
+
+# Coverage
+htmlcov/
+.coverage
+.coverage.*
+coverage/
+
+# Pytest
+.pytest_cache/
+
+# Alembic
+alembic/versions/__pycache__/
+
+# Build artifacts
+*.egg
+*.whl
+dist/
+build/
+
+# Node
+node_modules/
+
+# Editor
+*.swp
+*~

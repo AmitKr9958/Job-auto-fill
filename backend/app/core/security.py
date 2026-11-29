@@ -24,7 +24,7 @@ class PolicyViolation(Exception):
 
 
 class TokenPayload(BaseModel):
-    sub: Optional[int] = None  # user id
+    sub: Optional[str] = None  # user id (string, per JWT spec)
     exp: datetime
     type: str  # "access" | "refresh"
 
@@ -42,7 +42,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None) -> str:
     now = datetime.now(timezone.utc)
-    payload = {"sub": user_id, "type": "access", "exp": now + (expires_delta or timedelta(minutes=30))}
+    payload = {"sub": str(user_id), "type": "access", "exp": now + (expires_delta or timedelta(minutes=30))}
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 

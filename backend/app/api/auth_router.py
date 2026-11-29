@@ -49,7 +49,7 @@ def refresh_token(refresh: Annotated[str, Depends(lambda: __import__("jose", fro
     payload = security.decode_token(refresh)
     if not payload or payload.type != "refresh":
         raise HTTPException(status_code=401, detail="Invalid refresh token")
-    user = services.user.get(db, payload.sub)
+    user = services.user.get(db, int(payload.sub) if payload.sub is not None else None)
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     token = security.create_access_token(user.id)

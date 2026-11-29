@@ -43,10 +43,9 @@ class UserPublic(BaseModel):
     email: str
     full_name: Optional[str] = None
     email_verified_at: Optional[datetime] = None
+    role: str = "user"
 
     class Config:
-        from ..db.models.users import User
-
         from_attributes = True
 
 

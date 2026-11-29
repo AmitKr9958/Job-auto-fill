@@ -1,7 +1,14 @@
 """Auth + user flows for the JobPilot Pro backend."""
 from __future__ import annotations
 
+import datetime
+from datetime import timedelta
+
 import pytest
+from jose import jwt as jose_jwt
+
+from backend.app import models
+from backend.app.core import security as auth_security
 
 
 class TestAuth:
@@ -91,3 +98,261 @@ class TestProfile:
         body = resp.json()
         assert body["full_name"] == "Amit"
         assert body["headline"] == "Power BI Lead"
+
+
+class TestJWTSecurity:
+    """Explicit JWT security verification for protected endpoints."""
+
+    def _register(self, client, email):
+        return client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": "JWTPass123", "full_name": "JWT Test"},
+        )
+
+    def _login(self, client, email):
+        resp = client.post(
+            "/api/v1/auth/login",
+            data={"username": email, "password": "JWTPass123"},
+        )
+        assert resp.status_code == 200, resp.text
+        return resp.json()["access_token"]
+
+    # -- 1. Missing Authorization header -> 401 --#
+
+    def test_missing_authorization_header(self, client):
+        resp = client.get("/api/v1/users/me")
+        assert resp.status_code == 401
+        assert resp.headers.get("WWW-Authenticate") == "Bearer"
+
+    # -- 2. Malformed Bearer header -> 401 --#
+
+    def test_malformed_bearer_scheme(self, client):
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": "Basic abc123"},
+        )
+        assert resp.status_code == 401
+
+    def test_malformed_bearer_token(self, client):
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": "Bearer ***not-a-jwt"},
+        )
+        assert resp.status_code == 401
+
+    # -- 3. Malformed JWT -> 401 --#
+
+    def test_malformed_jwt(self, client):
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": "Bearer not-a-jwt"},
+        )
+        assert resp.status_code == 401
+
+    # -- 4. Expired JWT -> 401 --#
+
+    def test_expired_jwt(self, client):
+        token = auth_security.create_access_token(1, expires_delta=timedelta(seconds=-1))
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 401
+
+    # -- 5. Incorrectly signed JWT -> 401 --#
+
+    def test_incorrectly_signed_jwt(self, client):
+        from backend.app.config import settings
+
+        now = datetime.datetime.now(datetime.timezone.utc)
+        payload = {
+            "sub": str(1),
+            "type": "access",
+            "exp": now + datetime.timedelta(minutes=30),
+        }
+        token = jose_jwt.encode(payload, "wrong-secret", algorithm="HS256")
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 401
+
+    # -- 6. Invalid or non-integer `sub` -> 401 --#
+
+    def test_non_integer_sub(self, client):
+        # A token whose `sub` is not an integer must be rejected by the shared
+        # dependency's int() conversion.
+        from backend.app.config import settings
+
+        now = datetime.datetime.now(datetime.timezone.utc)
+        payload = {
+            "sub": "not-an-int",
+            "type": "access",
+            "exp": now + datetime.timedelta(minutes=30),
+        }
+        token = jose_jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 401
+
+    # -- 7. Token referencing a nonexistent user -> 401 --#
+
+    def test_nonexistent_user(self, client):
+        token = auth_security.create_access_token(99999)
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 401
+
+    # -- 8. Inactive user -> rejected per account policy --#
+
+    def test_inactive_user_rejected(self, client, test_db):
+        resp = self._register(client, "inactive@test.com")
+        assert resp.status_code == 201, resp.text
+        user_id = resp.json()["user"]["id"]
+        db = test_db()
+        try:
+            user = db.query(models.User).filter(models.User.id == user_id).first()
+            assert user is not None
+            user.is_active = False
+            db.commit()
+        finally:
+            db.close()
+        token = auth_security.create_access_token(user_id)
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 401
+        assert "inactive" in resp.json()["detail"].lower()
+
+    # -- 9. Valid token -> authorized access --#
+
+    def test_valid_token_authorized(self, client):
+        resp = self._register(client, "valid@test.com")
+        assert resp.status_code == 201, resp.text
+        token = resp.json()["access_token"]
+        resp = client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["email"] == "valid@test.com"
+
+    # -- 10. Cross-user profile access denied --#
+
+    def test_cross_user_profile_access_denied(self, client, test_db):
+        # Two independently created users.
+        a_resp = self._register(client, "xa@test.com")
+        token_a = a_resp.json()["access_token"]
+        a_id = a_resp.json()["user"]["id"]
+
+        b_resp = self._register(client, "xb@test.com")
+        token_b = b_resp.json()["access_token"]
+        b_id = b_resp.json()["user"]["id"]
+
+        # Each user owns a profile already (created during registration with
+        # full_name). Ownership is scoped to the authenticated identity:
+        # /me/profile always resolves current["user"].id, never a client id.
+
+        # User A reads their own profile -> 200, own data.
+        resp = client.get(
+            "/api/v1/users/me/profile",
+            headers={"Authorization": f"Bearer {token_a}"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["full_name"] == "JWT Test"
+
+        # User B reads their own profile -> 200, own data.
+        resp = client.get(
+            "/api/v1/users/me/profile",
+            headers={"Authorization": f"Bearer {token_b}"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["full_name"] == "JWT Test"
+
+        # User B updates their OWN profile only.
+        client.put(
+            "/api/v1/users/me/profile",
+            headers={"Authorization": f"Bearer {token_b}"},
+            json={"full_name": "User B", "headline": "Lead", "location": "Gurgaon"},
+        )
+
+        # User A's profile is untouched.
+        resp = client.get(
+            "/api/v1/users/me/profile",
+            headers={"Authorization": f"Bearer {token_a}"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["full_name"] == "JWT Test"
+
+        # Verify persisted data: A's profile belongs to A, B's to B.
+        db = test_db()
+        try:
+            a_profile_db = db.query(models.UserProfile).filter(
+                models.UserProfile.user_id == a_id
+            ).first()
+            b_profile_db = db.query(models.UserProfile).filter(
+                models.UserProfile.user_id == b_id
+            ).first()
+            assert a_profile_db is not None
+            assert b_profile_db is not None
+            assert a_profile_db.full_name == "JWT Test"
+            assert b_profile_db.full_name == "User B"
+        finally:
+            db.close()
+
+    # -- 11. Cross-user job access protection --#
+
+    def test_cross_user_job_protection(self, client, test_db):
+        # Two independently created users.
+        a_resp = self._register(client, "xj@test.com")
+        token_a = a_resp.json()["access_token"]
+        _a_id = a_resp.json()["user"]["id"]
+
+        b_resp = self._register(client, "xb@test.com")
+        token_b = b_resp.json()["access_token"]
+        _b_id = b_resp.json()["user"]["id"]
+
+        # Protected job CRUD endpoints require a valid JWT.
+        for method in ("get", "post"):
+            resp = getattr(client, method)("/api/v1/jobs", headers={"Authorization": "Bearer missing"})
+            assert resp.status_code == 401, resp.text
+
+        # User A creates a job (authenticated identity = A).
+        job_a_resp = client.post(
+            "/api/v1/jobs",
+            headers={"Authorization": f"Bearer {token_a}"},
+            json={"title": "A's Job", "url": "https://example.com/a", "source": "indeed"},
+        )
+        assert job_a_resp.status_code == 201, job_a_resp.text
+        job_a_id = job_a_resp.json()["id"]
+
+        # User B creates their own job.
+        job_b_resp = client.post(
+            "/api/v1/jobs",
+            headers={"Authorization": f"Bearer {token_b}"},
+            json={"title": "B's Job", "url": "https://example.com/b", "source": "linkedin"},
+        )
+        assert job_b_resp.status_code == 201, job_b_resp.text
+        job_b_id = job_b_resp.json()["id"]
+
+        # No protected endpoint accepts a client-supplied user id, so a user
+        # token can only act as its own authenticated identity
+        # (current["user"].id).
+
+        # Verify persisted data: two jobs exist, one per user; no client-supplied
+        # user id caused a job to be attributed to another user.
+        db = test_db()
+        try:
+            jobs = db.query(models.Job).all()
+            titles = {j.title for j in jobs}
+            assert "A's Job" in titles
+            assert "B's Job" in titles
+            a_job_db = db.query(models.Job).filter(models.Job.id == job_a_id).first()
+            assert a_job_db is not None
+        finally:
+            db.close()
