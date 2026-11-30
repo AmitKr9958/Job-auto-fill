@@ -54,3 +54,6 @@ AppData/
 # Windows reserved-name artifacts
 nul
 **/nul
+
+# PostgreSQL credential test script
+verify_pw.py
