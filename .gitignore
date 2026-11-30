@@ -1,21 +1,51 @@
 # Root .gitignore — AI JobPilot Pro
+
+# Node.js and Next.js
 node_modules/
 dist/
 build/
+.next/
+tsconfig.tsbuildinfo
+
+# Python virtual environments and caches
 .venv/
 venv/
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Test database files
 *.db
 *.sqlite
+
+# Test and verification scripts (contain local test credentials)
+init_testdb.sql
+debug_pg.py
+fix_pw.py
+verify_persistence.py
+setup_postgres_test.py
+
+# Logs and temporary files
 *.log
+.tmp/
+*.tmp
+
+# Environment configuration (real credentials)
 .env
 .env.*
 *.key
 *.pem
+
+# Release artifacts
 releases/*.zip
+
+# Browser profiles
+chrome-test-profile/
+
+# Operating system and IDE
 AppData/
 .DS_Store
 .idea/

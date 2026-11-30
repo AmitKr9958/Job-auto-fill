@@ -20,12 +20,16 @@ def get_db():
 
 @router.post("", response_model=schemas.JobRead, status_code=status.HTTP_201_CREATED)
 def create_job(payload: schemas.JobCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    return services.job.create(db, payload)
+    job = services.job.create(db, payload)
+    db.commit()
+    return job
 
 
 @router.post("/bulk", response_model=List[schemas.JobRead])
 def bulk_create(payload: schemas.JobBulkCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    return services.job.create_bulk(db, payload)
+    jobs = services.job.create_bulk(db, payload)
+    db.commit()
+    return jobs
 
 
 @router.get("", response_model=schemas.JobList)

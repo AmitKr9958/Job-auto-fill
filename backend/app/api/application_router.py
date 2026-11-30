@@ -39,7 +39,9 @@ def get_application(app_id: int, current: dict = Depends(dependency.get_current_
 
 @router.post("", response_model=schemas.ApplicationRead, status_code=status.HTTP_201_CREATED)
 def create_application(payload: schemas.ApplicationCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    return services.application_create(db, current["user"].id, payload)
+    app = services.application_create(db, current["user"].id, payload)
+    db.commit()
+    return app
 
 
 @router.put("/{app_id}", response_model=schemas.ApplicationRead)

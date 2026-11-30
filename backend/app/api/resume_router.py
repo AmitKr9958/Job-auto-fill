@@ -27,7 +27,9 @@ def list_resumes(is_master: bool = True, current: dict = Depends(dependency.get_
 
 @router.post("", response_model=schemas.ResumeRead, status_code=status.HTTP_201_CREATED)
 def create_resume(payload: schemas.ResumeCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    return services.resume_create(db, current["user"].id, payload)
+    resume = services.resume_create(db, current["user"].id, payload)
+    db.commit()
+    return resume
 
 
 @router.get("/{r_id}", response_model=schemas.ResumeRead)

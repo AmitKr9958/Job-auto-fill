@@ -19,7 +19,7 @@
 | `backend/app/schemas/job.py` | `created_at` / `updated_at` changed to `Optional[datetime] = None` (the `Job` model does not persist timestamps). |
 | `backend/app/schemas/profile.py` | `created_at` / `updated_at` changed to `Optional[datetime] = None` to match the `UserProfile` model (which does not persist timestamps). |
 | `backend/app/tests/conftest.py` | `test_db` fixture now exposes a per-test, in-memory SQLite engine + session factory. The `client` fixture commits the test session before closing it so isolated changes persist within a test. |
-| `backend/app/tests/test_users.py` | Added `TestJWTSecurity` class with 11 explicit JWT rejection / cross-user isolation test cases. |
+| `backend/app/tests/test_users.py` | Added `TestJWTSecurity` class with 12 explicit test functions (11 JWT rejection + cross-user authorization cases; the "Valid token" case is authorized-access, not a rejection). |
 
 **Untracked / pre-existing (not modified):** `backend/test_config.py`, `backend/test_routes.py` (job-agent utilities), `backend/__init__.py` (job-agent stub). Left untouched.
 
@@ -61,7 +61,7 @@
 
 ---
 
-## 4. JWT rejection test results (11 explicit cases)
+## 4. JWT rejection test results (12 explicit test functions)
 
 Each test asserts `401` against protected endpoints where applicable.
 

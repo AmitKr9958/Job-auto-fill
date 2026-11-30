@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..db import session as db_session
 
-router = APIRouter(prefix="", tags=["System"])
+router = APIRouter(prefix="/api/v1", tags=["System"])
 
 
 def _db_ok(db: Session) -> bool:
