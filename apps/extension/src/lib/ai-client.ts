@@ -131,6 +131,9 @@ export async function generateAIAnswer(
 
     if (!response.ok) {
       const error = await response.text();
+      if (provider === "ollama" && (response.status === 401 || response.status === 403)) {
+        throw new Error("Your backend session is missing or expired. Sign in to JobPilot and replace the session token in AI Settings.");
+      }
       console.error("[JobPilot Pro] AI API error:", error);
       throw new Error(`AI API error: ${response.status}`);
     }
