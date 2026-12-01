@@ -180,6 +180,13 @@ async function attempt(target: Target, task: Task, system: string, user: string,
       chrome.storage.local.get(["ai_backend_url"], (r: any) => resolve(r || {}));
     });
     const backendUrl = String(gateway.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
+    const backendOrigin = new URL(backendUrl);
+    const localBackend = backendOrigin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(backendOrigin.hostname);
+    if ((!localBackend && backendOrigin.protocol !== "https:") || backendOrigin.username || backendOrigin.password || backendOrigin.search || backendOrigin.hash) {
+      const err: any = new Error("Use HTTPS for a remote backend gateway. HTTP is permitted only for localhost.");
+      err.kind = "unconfigured";
+      throw err;
+    }
     const sessionToken = await getCredential("backend_session");
     if (!sessionToken) {
       const err: any = new Error("Connect your backend session in AI Settings before using Ollama.");
