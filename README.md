@@ -26,13 +26,34 @@ A production-grade, AI-powered job search, resume‑optimization and application
 
 ## Repository layout
 
-```
+```bash
 jobpilot-pro/
 ├── backend/          FastAPI app (config, db, models, schemas, api, services, alembic, tests)
 ├── frontend/         Next.js dashboard (src/app, components, lib, hooks, styles)
 ├── extension/        Chrome MV3 extension (background, content, popup, side_panel)
 ├── infra/            docker-compose.yml, CI workflows
 └── docs/             architecture, API contract, DPIA, deployment guide
+```
+
+## Deployment Documentation
+
+> **New free-tier deployment documentation (2026-12-01):**
+
+```bash
+jobpilot-pro/
+├── docs/             architecture, API contract, DPIA, deployment guide
+├── FREE_TIER_PROVIDER_COMPARISON.md  # provider comparison (Vercel/Render/Neon/cloudflare)
+├── DEPLOYMENT_ARCHITECTURE.md        # free-tier architecture & data flow
+├── FREE_DEPLOYMENT_GUIDE.md          # step-by-step deployment guide
+├── PRODUCTION_ENVIRONMENT_VARIABLES.md  # complete env var reference
+├── DATABASE_MIGRATION_AND_RECOVERY.md  # migration & recovery procedures
+├── SCHEDULER_DEPLOYMENT_GUIDE.md     # GitHub Actions scheduler configuration
+├── AI_AND_OLLAMA_DEPLOYMENT_GUIDE.md     # AI deployment models (local vs cloud)
+├── DEPLOYED_E2E_TEST_REPORT.md       # end-to-end test results
+├── PRODUCTION_SECURITY_REPORT.md     # security audit results
+├── FREE_TIER_COST_AND_LIMITS.md      # cost & limits
+├── ROLLBACK_AND_RECOVERY_GUIDE.md    # rollback & recovery
+└── FINAL_DEPLOYMENT_STATUS.md        # final acceptance report
 ```
 
 ## Quick start (local)
