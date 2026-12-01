@@ -104,6 +104,11 @@ export async function generateAIAnswer(
     if (provider === "ollama") {
       const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
       const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
+      const backendOrigin = new URL(backendUrl);
+      const localBackend = backendOrigin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(backendOrigin.hostname);
+      if ((!localBackend && backendOrigin.protocol !== "https:") || backendOrigin.username || backendOrigin.password || backendOrigin.search || backendOrigin.hash) {
+        throw new Error("Use HTTPS for a remote backend gateway. HTTP is permitted only for localhost.");
+      }
       const sessionToken = await getCredential("backend_session");
       if (!sessionToken) throw new Error("Connect your backend session in AI Settings before using Ollama.");
       endpoint = `${backendUrl}/api/v1/ai/chat/completions`;
