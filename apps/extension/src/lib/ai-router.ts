@@ -229,7 +229,9 @@ async function attempt(target: Target, task: Task, system: string, user: string,
     const response = await fetch(url, { ...init, signal: controller.signal });
     const text = await response.text();
     if (!response.ok) {
-      const kind = classifyAIError(response.status, text, undefined, descriptor.requiresKey);
+      const kind: ErrorKind = target.providerId === "ollama" && (response.status === 401 || response.status === 403)
+        ? "auth_required"
+        : classifyAIError(response.status, text, undefined, descriptor.requiresKey);
       const err: any = new Error(friendlyError(kind, response.status));
       err.kind = kind;
       err.status = response.status;
