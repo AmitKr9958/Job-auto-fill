@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import sys
 
 from backend.app.core.security import create_access_token
 
 
 def _proxy_globals(client):
-    route = next(route for route in client.app.routes if getattr(route, "name", None) == "proxy_chat_completions")
+    test_app = sys.modules["conftest"].app
+    route = next(route for route in test_app.routes if getattr(route, "name", None) == "proxy_chat_completions")
     return route.endpoint.__globals__
 
 
