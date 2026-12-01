@@ -38,7 +38,7 @@
       "environment": "Edge 158 / MV3 extension / CDP-attached Playwright / fixture server :8765",
       "action": "JOBPILOT_MAP_FIELDS with profile + 3 fields",
       "expected": "fullName & email mapped, \"other\" skipped",
-      "actual": "[{\"fieldId\":\"f0\",\"semantic\":\"fullName\",\"value\":\"Amit Kumar\",\"source\":\"profile.fullName\",\"approved\":true},{\"fieldId\":\"f1\",\"semantic\":\"email\",\"value\":\"amit.kr9958@gmail.com\",\"source\":\"profile.email\",\"approved\":true}]",
+      "actual": "[{\"fieldId\":\"f0\",\"semantic\":\"fullName\",\"value\":\"Test Candidate\",\"source\":\"profile.fullName\",\"approved\":true},{\"fieldId\":\"f1\",\"semantic\":\"email\",\"value\":\"candidate@example.invalid\",\"source\":\"profile.email\",\"approved\":true}]",
       "status": "PASS",
       "evidence": ""
     },
@@ -49,7 +49,7 @@
       "expected": "Inputs contain candidate data in real DOM",
       "actual": "filled=4; DOM names=6",
       "status": "PASS",
-      "evidence": "{\"full_name\":\"Amit Kumar\",\"email\":\"amit.kr9958@gmail.com\",\"phone\":\"+91 9958622764\",\"location\":\"Delhi NCR\",\"work_auth\":\"No\",\"relocate\":\"on\"}"
+      "evidence": "{\"full_name\":\"Test Candidate\",\"email\":\"candidate@example.invalid\",\"phone\":\"+1 202-555-0100\",\"location\":\"Delhi NCR\",\"work_auth\":\"No\",\"relocate\":\"on\"}"
     },
     {
       "name": "Dynamic field detection after DOM change",
