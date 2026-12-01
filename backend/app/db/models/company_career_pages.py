@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base, SoftDeleteMixin
+from ..base import TimestampMixin
 
 
 class CompanyCareerPage(Base, SoftDeleteMixin):
@@ -20,8 +21,6 @@ class CompanyCareerPage(Base, SoftDeleteMixin):
     last_scraped = Column(DateTime, server_default=func.now(), nullable=True)
     active_job_count = Column(Integer, nullable=False, default=0)
     notes = Column(Text, nullable=True)
-    created_at = None
-    updated_at = None
 
     company = relationship("Company", back_populates="career_pages")
 

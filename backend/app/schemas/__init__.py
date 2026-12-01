@@ -24,6 +24,7 @@ from .resumes import ResumeCreate, ResumeRead, ResumeUpdate, ResumeVersionCreate
 from .skills import CertificationCreate, CertificationRead, SkillCreate, SkillRead, SkillUpdate
 from .user import Token, TokenPayload, UserCreate, UserPublic, UserRead, UserUpdate
 from .work_experience import EducationCreate, EducationRead, WorkExperienceCreate, WorkExperienceRead, WorkExperienceUpdate
+from .scheduled_jobs import ScheduledJobCreate, ScheduledJobRead
 
 __all__ = [
     # base / errors
@@ -37,6 +38,8 @@ __all__ = [
     # jobs
     "JobCreate", "JobUpdate", "JobRead", "JobList", "JobDeleted",
     "JobMatchRead", "MatchResult", "JobBulkCreate", "JobSearch",
+    # scheduled jobs
+    "ScheduledJobRead", "ScheduledJobCreate",
     # applications
     "ApplicationRead", "ApplicationCreate", "ApplicationUpdate",
     "ApplicationEventRead", "ApplicationDocumentRead",

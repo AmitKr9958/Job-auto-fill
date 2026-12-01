@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class JobSearchHistory(Base):
@@ -19,8 +20,6 @@ class JobSearchHistory(Base):
     query = Column(String(1024), nullable=False)
     filters_json = Column(String(20000), nullable=True)  # JSON of the search form
     result_count = Column(Integer, nullable=False, default=0)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="search_history")
     job = relationship("Job", back_populates="search_history")

@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base, SoftDeleteMixin
+from ..base import TimestampMixin
 
 
 class CandidatePreferences(Base, SoftDeleteMixin):

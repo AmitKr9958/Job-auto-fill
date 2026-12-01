@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class ApplicationEvent(Base):
@@ -19,8 +20,6 @@ class ApplicationEvent(Base):
     event_type = Column(String(128), nullable=False)  # scored | resume_generated | submitted | confirmed | paged | reviewed | failed
     payload = Column(String(20000), nullable=True)  # JSON
     occurred_at = Column(Date, server_default=func.now(), nullable=True)
-    created_at = None
-    updated_at = None
 
     application = relationship("Application", back_populates="events")
 

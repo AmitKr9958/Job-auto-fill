@@ -188,3 +188,97 @@ def search_history_add(db: Session, user_id: int, query: str, filters_json: Opti
     h = models.JobSearchHistory(user_id=user_id, query=query, filters_json=filters_json or "{}", result_count=result_count)
     db.add(h)
     return h
+
+
+# --------------------------------------------------------------------------- #
+# Job alert scheduler
+# --------------------------------------------------------------------------- #
+def scheduled_job_list(db: Session, user_id: int, active_only: bool = True) -> List[models.ScheduledJob]:
+    q = db.query(models.ScheduledJob).filter(models.ScheduledJob.user_id == user_id)
+    if active_only:
+        q = q.filter(models.ScheduledJob.is_active == True)
+    return q.order_by(models.ScheduledJob.created_at.desc()).all()
+
+
+def scheduled_job_create(db: Session, user_id: int, job_type: str, cron_expr: str, timezone: str = "UTC") -> models.ScheduledJob:
+    job = models.ScheduledJob(user_id=user_id, job_type=job_type, cron_expression=cron_expr, timezone=timezone)
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def scheduled_job_delete(db: Session, job_id: int) -> bool:
+    job = db.query(models.ScheduledJob).filter(models.ScheduledJob.id == job_id).first()
+    if job is None:
+        return False
+    job.is_active = False
+    db.commit()
+    return True
+
+
+def saved_job_refresh(db: Session, user_id: int) -> int:
+    """Refresh all active saved jobs: re-fetch listings, remove expired listings."""
+    from .. import models, services as srv
+    saved = db.query(models.SavedJob).filter(
+        models.SavedJob.user_id == user_id, models.SavedJob.is_active == True
+    ).all()
+    refreshed = 0
+    for sj in saved:
+        if sj.auto_refresh:
+            refreshes = _refresh_one_saved(db, sj)
+            refreshed += refreshes
+    return refreshed
+
+
+def _refresh_one_saved(db: Session, sj: models.SavedJob) -> int:
+    refreshed = 0
+    if sj.source == "manual":
+        # For manually saved jobs, re-fetch the original URL
+        job = db.query(models.Job).filter(models.Job.id == sj.job_id).first()
+        if job and job.is_active:
+            refreshed += 1
+            # Log a refresh event
+            if sj.user_id:
+                audit_create(db, sj.user_id, "job_refreshed", "saved_job", sj.id)
+            return refreshed
+
+
+def job_score_boost(db: Session, user_id: int) -> int:
+    """Recompute match scores for recently updated jobs."""
+    from .. import models
+    from ..services.match import upsert_match
+    from datetime import datetime, timedelta
+
+    cutoff = datetime.now() - timedelta(hours=24)
+    updated = db.query(models.Job).filter(
+        models.Job.user_id == user_id,
+        models.Job.updated_at != None,
+        models.Job.updated_at >= cutoff,
+    ).all()
+    boosted = 0
+    for j in updated:
+        candidate = db.query(models.JobCandidate).filter(
+            models.JobCandidate.user_id == user_id, models.JobCandidate.job_id == j.id
+        ).first()
+        if candidate:
+            upsert_match(db, j, candidate.to_dict())
+            boosted += 1
+    return boosted
+
+
+def job_cleanup_expired(db: Session, user_id: int) -> int:
+    """Deactivate expired / irrelevant jobs."""
+    from .. import models
+    from datetime import datetime, timedelta
+
+    cutoff = datetime.now() - timedelta(days=7)
+    expired = db.query(models.Job).filter(
+        models.Job.user_id == user_id,
+        models.Job.updated_at != None,
+        models.Job.updated_at < cutoff,
+    ).all()
+    for j in expired:
+        j.is_active = False
+    db.commit()
+    return len(expired)

@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class JobSource(Base):
@@ -20,8 +21,6 @@ class JobSource(Base):
     url_base = Column(String(1024), nullable=True)
     auth_required = Column(Boolean, nullable=False, default=False)
     notes = Column(Text, nullable=True)
-    created_at = None
-    updated_at = None
 
     def __repr__(self) -> str:
         return f"<JobSource id={self.id} name={self.name} platform={self.platform}>"

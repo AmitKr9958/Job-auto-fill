@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base, SoftDeleteMixin
+from ..base import TimestampMixin
 
 
 class Company(Base, SoftDeleteMixin):
@@ -23,8 +24,6 @@ class Company(Base, SoftDeleteMixin):
     hq_location = Column(String(255), nullable=True)
     tech_stack = Column(String(1024), nullable=True)
     career_page_url = Column(String(1024), nullable=True, index=True)
-    created_at = None
-    updated_at = None
 
     career_pages = relationship("CompanyCareerPage", back_populates="company", cascade="all, delete-orphan")
 

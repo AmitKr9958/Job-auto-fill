@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class AIUsageLog(Base):
@@ -25,8 +26,6 @@ class AIUsageLog(Base):
     cost_usd = Column(Float, nullable=True)
     input_text = Column(Text, nullable=True)  # truncated input for audit
     output_text = Column(Text, nullable=True)  # truncated output for audit
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="ai_usage")
 

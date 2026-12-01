@@ -23,8 +23,6 @@ class AuditLog(Base):
     new_json = Column(String(40000), nullable=True)
     ip_address = Column(String(64), nullable=True)
     user_agent = Column(String(1024), nullable=True)
-    created_at = None
-    updated_at = None
 
     def __repr__(self) -> str:
         return f"<AuditLog id={self.id} user_id={self.user_id} action={self.action} entity={self.entity_type}#{self.entity_id}>"

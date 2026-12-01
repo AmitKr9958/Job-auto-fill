@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base, SoftDeleteMixin
+from ..base import TimestampMixin
 
 
 class User(Base, SoftDeleteMixin):
@@ -42,6 +43,7 @@ class User(Base, SoftDeleteMixin):
     match_scores = relationship("JobMatchScore", back_populates="user", cascade="all, delete-orphan")
     search_history = relationship("JobSearchHistory", back_populates="user", cascade="all, delete-orphan")
     notification_preferences = relationship("NotificationPreference", back_populates="user", cascade="all, delete-orphan")
+    scheduled_jobs = relationship("ScheduledJob", back_populates="user", cascade="all, delete-orphan")
 
     def change_password(self, plain: str) -> None:
         self.password_hash = hash_password(plain)

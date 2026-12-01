@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class Subscription(Base):
@@ -21,8 +22,6 @@ class Subscription(Base):
     off_count = Column(Integer, nullable=False, default=0)
     seat_count = Column(Integer, nullable=False, default=1)
     is_active = Column(Boolean, nullable=False, default=True)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="subscriptions")
 

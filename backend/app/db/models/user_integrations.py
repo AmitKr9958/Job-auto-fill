@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base, SoftDeleteMixin
+from ..base import TimestampMixin
 
 
 class UserIntegration(Base, SoftDeleteMixin):
@@ -21,8 +22,6 @@ class UserIntegration(Base, SoftDeleteMixin):
     expires_at = Column(Date, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     credentials_json = Column(String(40000), nullable=True)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="integrations")
 

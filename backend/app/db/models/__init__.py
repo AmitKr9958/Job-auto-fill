@@ -24,6 +24,7 @@ from .notification_preferences import NotificationPreference
 from .resumes import Resume
 from .resume_sections import ResumeSection
 from .resume_versions import ResumeVersion
+from .scheduled_jobs import ScheduledJob
 from .screening_answers import ScreeningAnswer
 from .screening_questions import ScreeningQuestion
 from .skills import Skill

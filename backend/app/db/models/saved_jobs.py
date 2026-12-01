@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class SavedJob(Base):
@@ -18,8 +19,6 @@ class SavedJob(Base):
     job_id = Column(Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
     notes = Column(Text, nullable=True)
     saved_at = Column(Date, server_default=func.now(), nullable=True)
-    created_at = None
-    updated_at = None
 
     job = relationship("Job", back_populates="saved_jobs")
     user = relationship("User", back_populates="saved_jobs")

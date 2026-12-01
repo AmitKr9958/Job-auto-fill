@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class AutomationTask(Base):
@@ -21,8 +22,6 @@ class AutomationTask(Base):
     started_at = Column(Date, nullable=True)
     completed_at = Column(Date, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="user_tasks", foreign_keys=[user_id])
     creator = relationship("User", foreign_keys=[created_by])

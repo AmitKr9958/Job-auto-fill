@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class ScreeningAnswer(Base):
@@ -19,8 +20,6 @@ class ScreeningAnswer(Base):
     answer_text = Column(Text, nullable=True)
     answer_value_json = Column(String(20000), nullable=True)
     is_optional = Column(Boolean, nullable=False, default=False)
-    created_at = None
-    updated_at = None
 
     application = relationship("Application", back_populates="screening_answers")
     question = relationship("ScreeningQuestion", back_populates="screening_answers")

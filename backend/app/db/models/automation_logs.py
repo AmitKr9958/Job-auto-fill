@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class AutomationLog(Base):
@@ -18,8 +19,6 @@ class AutomationLog(Base):
     level = Column(String(32), nullable=False)  # info | warning | error | critical
     message = Column(Text, nullable=False)
     payload_json = Column(String(40000), nullable=True)  # machine-readable event
-    created_at = None
-    updated_at = None
 
     task = relationship("AutomationTask", back_populates="logs")
 

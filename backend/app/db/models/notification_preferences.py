@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class NotificationPreference(Base):
@@ -18,8 +19,6 @@ class NotificationPreference(Base):
     channel = Column(String(64), nullable=False)  # email | push | sms
     is_enabled = Column(Boolean, nullable=False, default=True)
     frequency = Column(String(64), nullable=False, default="immediate")  # immediate | daily_digest | weekly
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="notification_preferences")
 

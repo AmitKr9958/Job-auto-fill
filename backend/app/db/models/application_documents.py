@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class ApplicationDocument(Base):
@@ -21,8 +22,6 @@ class ApplicationDocument(Base):
     mime_type = Column(String(128), nullable=True)
     file_name = Column(String(512), nullable=False)
     is_primary = Column(Boolean, nullable=False, default=False)
-    created_at = None
-    updated_at = None
 
     application = relationship("Application", back_populates="documents")
 

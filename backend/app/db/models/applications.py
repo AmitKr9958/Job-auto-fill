@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class Application(Base):
@@ -23,8 +24,6 @@ class Application(Base):
     submission_date = Column(Date, nullable=True)
     reviewed = Column(Boolean, nullable=False, default=False)
     notes = Column(Text, nullable=True)
-    created_at = None
-    updated_at = None
 
     # Relations
     events = relationship("ApplicationEvent", back_populates="application", cascade="all, delete-orphan")

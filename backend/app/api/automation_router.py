@@ -11,6 +11,16 @@ from .. import models, schemas, services
 from ..core import dependency
 from ..db import session as db_session
 
+from ..services.system_services import (
+    automation_task_create,
+    automation_log_add,
+    job_cleanup_expired,
+    job_score_boost,
+    scheduled_job_create,
+    scheduled_job_delete,
+    scheduled_job_list,
+    saved_job_refresh,
+)
 router = APIRouter(prefix="", tags=["Automation"])
 
 
@@ -25,13 +35,45 @@ def list_tasks(current: dict = Depends(dependency.get_current_user), db: Session
 
 @router.post("", response_model=schemas.AutomationTaskRead, status_code=status.HTTP_201_CREATED)
 def create_task(payload: schemas.AutomationTaskCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    t = services.automation_task_create(db, current["user"].id, payload.task_type, payload.payload_json)
+    t = automation_task_create(db, current["user"].id, payload.task_type, payload.payload_json)
     db.commit()
     return t
 
 
 @router.post("/{t_id}/log", response_model=schemas.AutomationLogRead)
 def add_log(t_id: int, level: str = "info", message: str = "", current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    log = services.automation_log_add(db, t_id, level, message)
+    log = automation_log_add(db, t_id, level, message)
     db.commit()
     return log
+
+
+# --------------------------------------------------------------------------- #
+# Scheduled jobs (job alerts)
+# --------------------------------------------------------------------------- #
+@router.get("/scheduled-jobs", response_model=List[schemas.ScheduledJobRead])
+def list_scheduled_jobs(current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
+    return scheduled_job_list(db, current["user"].id)
+
+
+@router.post("/scheduled-jobs", response_model=schemas.ScheduledJobRead, status_code=status.HTTP_201_CREATED)
+def create_scheduled_job(payload: schemas.ScheduledJobCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
+    job = scheduled_job_create(db, current["user"].id, payload.job_type, payload.cron_expression, payload.timezone)
+    db.commit()
+    return job
+
+
+@router.post("/scheduled-jobs/{job_id}/toggle", response_model=schemas.ScheduledJobRead)
+def toggle_scheduled_job(job_id: int, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
+    job = db.query(models.ScheduledJob).filter(models.ScheduledJob.id == job_id, models.ScheduledJob.user_id == current["user"].id).first()
+    if job is None:
+        raise HTTPException(status_code=404, detail="Scheduled job not found")
+    job.is_active = not job.is_active
+    db.commit()
+    return job
+
+
+@router.delete("/scheduled-jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_scheduled_job(job_id: int, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
+    if not scheduled_job_delete(db, job_id):
+        raise HTTPException(status_code=404, detail="Scheduled job not found")
+    db.commit()

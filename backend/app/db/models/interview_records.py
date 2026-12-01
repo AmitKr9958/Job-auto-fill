@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class InterviewRecord(Base):
@@ -23,8 +24,6 @@ class InterviewRecord(Base):
     interview_date = Column(Date, nullable=True)
     interviewer = Column(String(255), nullable=True)
     notes = Column(Text, nullable=True)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="interview_records")
     application = relationship("Application", back_populates="interview_records")

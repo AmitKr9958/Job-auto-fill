@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base, SoftDeleteMixin
+from ..base import TimestampMixin
 
 
 class Notification(Base, SoftDeleteMixin):
@@ -21,8 +22,6 @@ class Notification(Base, SoftDeleteMixin):
     severity = Column(String(32), nullable=False, default="info")  # info | success | warning | error
     is_read = Column(Boolean, nullable=False, default=False)
     is_dismissed = Column(Boolean, nullable=False, default=False)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="notifications")
 

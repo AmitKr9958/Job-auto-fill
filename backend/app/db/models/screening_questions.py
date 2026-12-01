@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base
+from ..base import TimestampMixin
 
 
 class ScreeningQuestion(Base):
@@ -20,8 +21,6 @@ class ScreeningQuestion(Base):
     position = Column(String(255), nullable=True)  # e.g. "Application form Q3"
     required = Column(Boolean, nullable=False, default=True)
     placeholder = Column(String(512), nullable=True)
-    created_at = None
-    updated_at = None
 
     job = relationship("Job", back_populates="screening_questions")
     screening_answers = relationship("ScreeningAnswer", back_populates="question", cascade="all, delete-orphan")

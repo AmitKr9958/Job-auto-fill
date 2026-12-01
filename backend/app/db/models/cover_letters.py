@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from ..base import Base, SoftDeleteMixin
+from ..base import TimestampMixin
 
 
 class CoverLetter(Base, SoftDeleteMixin):
@@ -21,8 +22,6 @@ class CoverLetter(Base, SoftDeleteMixin):
     content = Column(Text, nullable=False)
     version = Column(String(64), nullable=False, default="v1")
     generated_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=True)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="cover_letters")
     job = relationship("Job", back_populates="cover_letters")
