@@ -1,13 +1,11 @@
 """WorkExperience & Education schemas."""
-
-from __future__ import annotations
-
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
 
-from .base import BaseResponse
+
+from pydantic import BaseModel, Field, ConfigDict
+
 
 
 class WorkExperienceCreate(BaseModel):
@@ -49,10 +47,8 @@ class WorkExperienceRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.work_experience import WorkExperience
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class EducationCreate(BaseModel):
@@ -91,7 +87,5 @@ class EducationRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.education import Education
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True

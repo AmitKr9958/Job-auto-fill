@@ -24,8 +24,6 @@ class Resume(Base, SoftDeleteMixin):
     keyword_coverage = Column(Float, nullable=True)  # 0-1 against a job
     is_master = Column(Boolean, nullable=False, default=True)
     export_path = Column(String(1024), nullable=True)  # generated counterpart path
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="resumes")
     cover_letters = relationship("CoverLetter", back_populates="resume", cascade="all, delete-orphan")

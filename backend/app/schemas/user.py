@@ -1,13 +1,11 @@
 """User & authentication schemas."""
 
-from __future__ import annotations
 
+
+from pydantic import BaseModel, EmailStr, Field, field_validator, ConfigDict
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
-
-from .base import BaseResponse
 
 
 class UserCreate(BaseModel):
@@ -32,10 +30,8 @@ class UserRead(BaseModel):
     is_email_verified: bool
     created_at: datetime
 
-    class Config:
-        from ..db.models.users import User
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class UserPublic(BaseModel):
@@ -45,8 +41,7 @@ class UserPublic(BaseModel):
     email_verified_at: Optional[datetime] = None
     role: str = "user"
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class Token(BaseModel):

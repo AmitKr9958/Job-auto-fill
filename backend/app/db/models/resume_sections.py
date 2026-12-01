@@ -20,8 +20,6 @@ class ResumeSection(Base):
     content = Column(Text, nullable=False)
     order_index = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
-    created_at = None
-    updated_at = None
 
     resume = relationship("Resume", back_populates="sections")
 

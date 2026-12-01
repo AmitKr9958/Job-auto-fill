@@ -1,7 +1,8 @@
 // Content script — job page & form detection, field enumeration.
 
 import { connectToBackend } from "../lib/messaging";
-import type { Message, FormDetection } from "../lib/messaging";
+import type { Message } from "../lib/messaging";
+import type { FormDetection } from "../lib/types";
 
 let formIdCounter = 0;
 
@@ -85,8 +86,8 @@ function findForm(root: HTMLElement): HTMLElement | null {
 
 function detectJobPage(): string | null {
   const title = document.title || "";
-  const h1 = document.querySelector("h1")?.textContent || "";
-  const company = document.querySelector('meta[property="og:site_name"]')?.content || "";
+  const h1 = (document.querySelector("h1") as HTMLElement | null)?.textContent || "";
+  const company = (document.querySelector('meta[property="og:site_name"]') as HTMLMetaElement | null)?.content || "";
   const url = window.location.href;
 
   if (/job|career|vacancy|apply/i.test(title) || /job|career|vacancy|apply/i.test(h1)) {

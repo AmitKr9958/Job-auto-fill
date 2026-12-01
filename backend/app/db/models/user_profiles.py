@@ -27,8 +27,6 @@ class UserProfile(Base, SoftDeleteMixin):
     timezone = Column(String(64), nullable=True)
     bio_summary = Column(Text, nullable=True)
     avatar_url = Column(String(1024), nullable=True)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="profiles")
 

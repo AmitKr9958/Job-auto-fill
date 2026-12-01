@@ -121,7 +121,7 @@ export default function DashboardPage() {
             <Link href="#" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
               <Search className="h-4 w-4" /> <span>Find Jobs</span>
             </Link>
-            <Link href="#" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
+            <Link href="/resume-studio" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
               <FileText className="h-4 w-4" /> <span>Resume Studio</span>
             </Link>
             <Link href="#" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">

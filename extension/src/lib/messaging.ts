@@ -56,3 +56,12 @@ export function connectToBackend(): MessagePort {
 export function isConnected(): boolean {
   return port !== null;
 }
+
+// Re-export types so consumers import from the shared location.
+export type {
+  JobDetection,
+  FormDetection,
+  FormField,
+  ApplicationStatus,
+  MatchScore,
+} from "./types";

@@ -21,7 +21,7 @@ def get_db():
 @router.get("", response_model=schemas.Paginated[schemas.CompanyRead])
 def list_companies(page: int = 1, page_size: int = 20, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
     items, total = services.company_list(db, page, page_size)
-    return {"total": total, "page": page, "page_size": page_size, "items": [schemas.CompanyRead.from_orm(c) for c in items]}
+    return {"total": total, "page": page, "page_size": page_size, "items": [schemas.CompanyRead.model_validate(c) for c in items]}
 
 
 @router.post("", response_model=schemas.CompanyRead, status_code=status.HTTP_201_CREATED)

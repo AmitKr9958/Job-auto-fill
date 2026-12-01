@@ -3,33 +3,40 @@
 // fields, approval & submission controls).
 
 import { useEffect, useState, useCallback } from "react";
+import { getPrefs } from "../lib/storage";
+import { APPLICATION_STATUS, AUTOFILL_MODES } from "../lib/types";
+import type { FormDetection } from "../lib/types";
 
 const ICON = "▤";
 
 export function SidePanel() {
-        const [mode, setMode] = useState<string>("assisted");
-        
+  const [mode, setMode] = useState<string>("assisted");
+  const [fieldValues] = useState<Record<string, string>>({});
+  const [form] = useState<FormDetection | null>(null);
+    const [syncStatus] = useState<string>("Disconnected");
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState<string>("");
+  const [status, setStatus] = useState<string>("");
+
   const loadPrefs = useCallback(async () => {
     try {
       const p = await getPrefs();
       setMode(p.autofillMode || "assisted");
-    } catch {}
+    } catch {
+      // ignore
+    }
   }, []);
 
-  useEffect(() => { loadPrefs(); }, [loadPrefs]);
+  useEffect(() => {
+    loadPrefs();
+  }, [loadPrefs]);
 
-  const handleSetValue = (fieldId: string, value: string) => {
-    setFieldValues((prev) => ({ ...prev, [fieldId]: value }));
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setMessage("");
     setStatus("submission_authorized");
-    setMessage("Submitting via extension… (this is a controlled form — save to backend next)");
-    // On the real backend: POST /autofill/submit with the populated map, then
-    // verify with GET /autofill/verify and record to applications + audit_logs.
+    setMessage("Submitting via extension… (controlled form — save to backend next)");
     setLoading(false);
     setStatus("submitted");
   };
@@ -58,7 +65,7 @@ export function SidePanel() {
                 <span className="text-xs w-20 text-muted-foreground">{f.label}</span>
                 <input
                   className="flex-1 border rounded px-1 py-0.5 text-xs"
-                  defaultValue={f.value}
+                  defaultValue={fieldValues[f.id] || f.value}
                   readOnly
                 />
               </div>
@@ -87,7 +94,9 @@ export function SidePanel() {
       </form>
 
       {status && (
-        <div className="text-xs text-muted-foreground">Status: {APPLICATION_STATUS[status]}</div>
+        <div className="text-xs text-muted-foreground">
+          Status: {APPLICATION_STATUS[status as keyof typeof APPLICATION_STATUS]}
+        </div>
       )}
       {message && <div className="text-xs text-muted-foreground">{message}</div>}
     </div>

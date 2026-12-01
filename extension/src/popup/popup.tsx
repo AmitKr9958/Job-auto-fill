@@ -1,7 +1,9 @@
 // Popup UI — compact view for detecting a job, reviewing a form, and autofill.
 
 import { useEffect, useState, useCallback } from "react";
-import type { JobDetection, FormDetection, FormField, ApplicationStatus, MatchScore } from "../lib/types";
+import { getPrefs } from "../lib/storage";
+import { APPLICATION_STATUS, AUTOFILL_MODES } from "../lib/types";
+import type { JobDetection, FormDetection } from "../lib/types";
 
 function formatSalary(s: string) {
   if (!s) return "—";
@@ -9,16 +11,23 @@ function formatSalary(s: string) {
 }
 
 export function Popup() {
-  const [job, setJob] = useState<JobDetection | null>(null);
-      const [mode, setMode] = useState<string>("manual");
-    const [syncStatus, setSyncStatus] = useState<string>("Disconnected");
+  const [job] = useState<JobDetection | null>(null);
+  const [form, setForm] = useState<FormDetection | null>(null);
+  const [match, setMatch] = useState<number | null>(null);
+  const [mode, setMode] = useState<string>("manual");
+  const [syncStatus] = useState<string>("Disconnected");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string>("");
-  
+  const [status, setStatus] = useState<string>("");
+  const [fieldValues] = useState<Record<string, string>>({});
+
   const loadPrefs = useCallback(async () => {
-    const p = await getPrefs();
-    setMode(p.autofillMode);
-    setSyncStatus(APPLICATION_STATUS[syncStatus as any] || "Disconnected");
+    try {
+      const p = await getPrefs();
+      setMode(p.autofillMode);
+    } catch {
+      // ignore
+    }
   }, []);
 
   useEffect(() => {
@@ -30,7 +39,6 @@ export function Popup() {
     setLoading(true);
     setMessage("");
     try {
-      // Echo the detected job + AI match to the backend.
       const res = await fetch(`${import.meta.env.VITE_API_URL}/ai/match`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -53,7 +61,6 @@ export function Popup() {
     setMessage("");
     try {
       setStatus("form_detected");
-      // Route to backend for field mapping + AI fill.
       const res = await fetch(`${import.meta.env.VITE_API_URL}/autofill/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -66,7 +73,7 @@ export function Popup() {
       if (!res.ok) throw new Error(`${res.status}`);
       const data = await res.json() as any;
       setMessage(`Autofill started (form: ${data.form?.id}). Review and submit.`);
-      setShowFields(true);
+      setForm(data.form ?? null);
     } catch (e: any) {
       setMessage(`Autofill error: ${e.message}`);
     } finally {
@@ -87,7 +94,7 @@ export function Popup() {
             </div>
             <input
               className="border rounded px-2 py-1 text-sm"
-              defaultValue={field.value}
+              defaultValue={fieldValues[field.id] ?? field.value}
               readOnly
             />
           </div>
@@ -96,7 +103,8 @@ export function Popup() {
     );
   };
 
-  const syncDot = () => syncStatus === "Synced" ? "🟢" : syncStatus === "Connecting..." ? "🟡" : "🔴";
+  const syncDot = () =>
+    syncStatus === "Synced" ? "🟢" : syncStatus === "Connecting..." ? "🟡" : "🔴";
 
   return (
     <div className="h-full flex flex-col p-3 space-y-2 bg-background text-foreground">
@@ -125,7 +133,9 @@ export function Popup() {
       )}
 
       {match !== null && (
-        <div className="text-center text-sm font-semibold text-primary">Match {Math.round(match * 100)}%</div>
+        <div className="text-center text-sm font-semibold text-primary">
+          Match {Math.round(match * 100)}%
+        </div>
       )}
       {match === null && !job && (
         <div className="text-center text-xs text-muted-foreground">Open a job page to detect.</div>
@@ -158,7 +168,9 @@ export function Popup() {
 
       {/* Status / message */}
       {status && (
-        <div className="text-xs text-muted-foreground">Status: {APPLICATION_STATUS[status]}</div>
+        <div className="text-xs text-muted-foreground">
+          Status: {APPLICATION_STATUS[status as keyof typeof APPLICATION_STATUS]}
+        </div>
       )}
       {message && <div className="text-xs text-muted-foreground">{message}</div>}
 

@@ -8,7 +8,7 @@ import type {
   FormField,
   MatchScore,
   ApplicationStatus,
-} from "../types";
+} from "./types";
 
 export interface AIConfig {
   provider: string;

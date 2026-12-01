@@ -21,8 +21,6 @@ class Certification(Base):
     expiry_date = Column(Date, nullable=True)
     credential_url = Column(String(1024), nullable=True)
     description = Column(Text, nullable=True)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="certifications")
 

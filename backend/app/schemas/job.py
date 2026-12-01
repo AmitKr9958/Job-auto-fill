@@ -1,13 +1,12 @@
 """Jobs & job-matching schemas (the heart of the discovery + scoring API)."""
 
-from __future__ import annotations
+
 
 from datetime import datetime
-from typing import Optional
-
-from pydantic import BaseModel, Field
-
 from .base import BaseResponse
+from typing import Optional
+from pydantic import BaseModel, Field, ConfigDict
+
 
 
 class JobCreate(BaseModel):
@@ -74,10 +73,8 @@ class JobRead(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
-    class Config:
-        from ..db.models.jobs import Job
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class JobList(JobRead):
@@ -112,10 +109,8 @@ class JobMatchRead(BaseModel):
     subscores: MatchScoreRead
     created_at: datetime
 
-    class Config:
-        from ..db.models.job_match_scores import JobMatchScore
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class MatchResult(JobMatchRead):

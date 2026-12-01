@@ -24,8 +24,6 @@ class WorkExperience(Base):
     responsibilities = Column(Text, nullable=True)   # free-text bullets
     achievements = Column(Text, nullable=True)       # quantified results
     description = Column(Text, nullable=True)        # optional free-form narrative
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="work_experience")
 

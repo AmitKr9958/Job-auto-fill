@@ -1,13 +1,9 @@
 """CandidatePreferences schemas."""
 
-from __future__ import annotations
 
-from datetime import datetime
-from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
-from .base import BaseResponse
 
 
 class PreferencesUpdate(BaseModel):
@@ -60,7 +56,5 @@ class PreferencesRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.candidate_preferences import CandidatePreferences
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True

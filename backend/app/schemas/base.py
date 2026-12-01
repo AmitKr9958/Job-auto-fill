@@ -1,11 +1,9 @@
 """Shared Pydantic responses & errors."""
 
-from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Generic, List, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 T = TypeVar("T")
 
@@ -37,7 +35,5 @@ class AuditEntry(BaseModel):
     ip_address: str | None
     created_at: datetime
 
-    class Config:
-        from ..db.models.audit_logs import AuditLog
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True

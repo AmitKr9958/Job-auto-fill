@@ -1,13 +1,10 @@
 """Company schemas."""
 
-from __future__ import annotations
-
 from datetime import datetime
-from typing import Optional
+from pydantic import BaseModel, Field, ConfigDict
 
-from pydantic import BaseModel
 
-from .base import BaseResponse
+
 
 
 class CompanyCreate(BaseModel):
@@ -48,7 +45,5 @@ class CompanyRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.companies import Company
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
