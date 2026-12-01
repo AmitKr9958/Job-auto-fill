@@ -38,12 +38,14 @@ async def _chat(
     *,
     model: str = _MODEL,
     max_tokens: int = 1024,
+    temperature: float = 0.3,
 ) -> Dict[str, Any]:
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         payload: Dict[str, Any] = {
             "model": model,
             "messages": messages,
             "max_tokens": max_tokens,
+            "temperature": temperature,
             "stream": False,
         }
         resp = await client.post(f"{_OLLAMA_BASE}/chat/completions", json=payload)
@@ -56,9 +58,10 @@ async def ollama_chat(
     *,
     model: str = _MODEL,
     max_tokens: int = 1024,
+    temperature: float = 0.3,
 ) -> Dict[str, Any]:
     """Low-level Ollama chat completion — returns full JSON response."""
-    return await _chat(messages, model=model, max_tokens=max_tokens)
+    return await _chat(messages, model=model, max_tokens=max_tokens, temperature=temperature)
 
 
 def _extract_content(body: Dict[str, Any]) -> str:
