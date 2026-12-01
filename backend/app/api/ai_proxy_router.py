@@ -13,7 +13,6 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 import httpx
-from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..core.dependency import get_current_user
@@ -38,7 +37,7 @@ class ChatCompletionRequest(BaseModel):
     model: str = Field(min_length=1, max_length=128)
     messages: list[ChatMessage] = Field(min_length=1, max_length=MAX_MESSAGES)
     max_tokens: int = Field(default=1024, ge=1, le=8192)
-    temperature: float = Field(default=0.3, ge=0.0, le=2.0)
+    temperature: float = Field(default=0.3, ge=0.0, le=2.0, allow_inf_nan=False)
     stream: Literal[False] = False
 
 
