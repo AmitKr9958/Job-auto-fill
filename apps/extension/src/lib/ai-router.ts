@@ -176,10 +176,10 @@ async function attempt(target: Target, task: Task, system: string, user: string,
   if (target.providerId === "ollama") {
     // Ollama requests go through the authenticated backend proxy. The JWT is
     // stored only in the encrypted credential vault, never in sync storage.
-    const gateway = await new Promise<{ baseUrl?: string }>((resolve) => {
+    const gateway = await new Promise<{ ai_backend_url?: string }>((resolve) => {
       chrome.storage.local.get(["ai_backend_url"], (r: any) => resolve(r || {}));
     });
-    const backendUrl = String(gateway.baseUrl || "http://localhost:8000").replace(/\/+$/, "");
+    const backendUrl = String(gateway.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
     const sessionToken = await getCredential("backend_session");
     if (!sessionToken) {
       const err: any = new Error("Connect your backend session in AI Settings before using Ollama.");
