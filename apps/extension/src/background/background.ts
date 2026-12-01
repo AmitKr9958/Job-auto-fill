@@ -568,7 +568,7 @@ async function handleAISaveConfig(message: any, sendResponse: (response: any) =>
 async function handleAISetCredential(message: any, sendResponse: (response: any) => void) {
   try {
     const providerId = String(message.providerId || "");
-    if (!getProvider(providerId)) throw new Error("Unknown provider");
+    if (providerId !== "backend_session" && !getProvider(providerId)) throw new Error("Unknown provider");
     await putCredential(providerId, message.apiKey || "");
     const meta = (await listCredentialMeta()).find((m) => m.providerId === providerId) || {
       providerId, configured: false, masked: null, updatedAt: null, encryption: null,
