@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 from datetime import timedelta
-import importlib
-
-import pytest
 
 from backend.app.core.security import create_access_token
+from backend.app.main import app
 
-ai_proxy_module = importlib.import_module("backend.app.api.ai_proxy_router")
+proxy_route = next(route for route in app.routes if getattr(route, "path", None) == "/api/v1/ai/chat/completions")
+proxy_globals = proxy_route.endpoint.__globals__
 
 
 def _register_and_token(client, email="proxy@example.com"):
@@ -40,7 +39,7 @@ def test_proxy_requires_bearer_token(client, monkeypatch):
         called = True
         return {"choices": [{"message": {"content": "OK"}}]}
 
-    monkeypatch.setattr(ai_proxy_module, "ollama_chat", fake_chat)
+    monkeypatch.setitem(proxy_globals, "ollama_chat", fake_chat)
     response = client.post("/api/v1/ai/chat/completions", json=_payload())
     assert response.status_code == 401
     assert called is False
@@ -98,8 +97,8 @@ def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
             "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
         }
 
-    monkeypatch.setattr(ai_proxy_module, "ollama_chat", fake_chat)
-    monkeypatch.setattr(ai_proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setitem(proxy_globals, "ollama_chat", fake_chat)
+    monkeypatch.setattr(proxy_globals["settings"], "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
     response = client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
@@ -122,9 +121,9 @@ def test_proxy_rejects_untrusted_server_upstream_host(client, monkeypatch):
         called = True
         return {}
 
-    monkeypatch.setattr(ai_proxy_module, "ollama_chat", fake_chat)
-    monkeypatch.setattr(ai_proxy_module.settings, "AI_BASE_URL", "http://169.254.169.254/latest")
-    monkeypatch.setattr(ai_proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1,localhost")
+    monkeypatch.setitem(proxy_globals, "ollama_chat", fake_chat)
+    monkeypatch.setattr(proxy_globals["settings"], "AI_BASE_URL", "http://169.254.169.254/latest")
+    monkeypatch.setattr(proxy_globals["settings"], "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1,localhost")
     response = client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
@@ -143,7 +142,7 @@ def test_proxy_rejects_unapproved_model(client, monkeypatch):
         called = True
         return {}
 
-    monkeypatch.setattr(ai_proxy_module, "ollama_chat", fake_chat)
+    monkeypatch.setitem(proxy_globals, "ollama_chat", fake_chat)
     response = client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
@@ -181,8 +180,8 @@ def test_proxy_returns_sanitized_upstream_failure(client, monkeypatch):
     async def failed_chat(**kwargs):
         raise RuntimeError("sensitive upstream detail")
 
-    monkeypatch.setattr(ai_proxy_module, "ollama_chat", failed_chat)
-    monkeypatch.setattr(ai_proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setitem(proxy_globals, "ollama_chat", failed_chat)
+    monkeypatch.setattr(proxy_globals["settings"], "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
     response = client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
