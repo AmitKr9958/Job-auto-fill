@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+import httpx
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -63,6 +64,32 @@ def _validate_trusted_destination() -> None:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI provider endpoint is not allowed by server configuration",
         )
+
+
+@router.get("/models")
+async def proxy_ollama_models(current: dict = Depends(get_current_user)):
+    """Return model IDs from the configured Ollama server through the same auth gate."""
+    del current
+    _validate_trusted_destination()
+    parsed = urlsplit(settings.AI_BASE_URL)
+    tags_url = f"{parsed.scheme}://{parsed.netloc}/api/tags"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(tags_url)
+            response.raise_for_status()
+            body = response.json()
+        models = [
+            str(item.get("name") or item.get("model"))
+            for item in (body.get("models") or [])
+            if isinstance(item, dict) and (item.get("name") or item.get("model"))
+        ]
+        return {"models": sorted(set(models))}
+    except Exception as exc:
+        logger.warning("AI proxy: model discovery failed (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI model discovery is temporarily unavailable",
+        ) from None
 
 
 @router.post("/chat/completions")
