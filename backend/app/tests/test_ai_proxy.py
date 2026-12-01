@@ -1,0 +1,137 @@
+"""Security and contract tests for the authenticated AI proxy."""
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+
+from backend.app.core.security import create_access_token
+
+
+def _register_and_token(client, email="proxy@example.invalid"):
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "StrongProxyPass123", "full_name": "Proxy Test"},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["access_token"]
+
+
+def _payload(**overrides):
+    body = {
+        "model": "gemma4:12b",
+        "messages": [{"role": "user", "content": "Reply with OK"}],
+        "max_tokens": 32,
+        "temperature": 0,
+        "stream": False,
+    }
+    body.update(overrides)
+    return body
+
+
+def test_proxy_requires_bearer_token(client, monkeypatch):
+    called = False
+
+    async def fake_chat(**kwargs):
+        nonlocal called
+        called = True
+        return {"choices": [{"message": {"content": "OK"}}]}
+
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", fake_chat)
+    response = client.post("/api/v1/ai/chat/completions", json=_payload())
+    assert response.status_code == 401
+    assert called is False
+
+
+def test_proxy_rejects_expired_token(client, monkeypatch):
+    token = create_access_token(1, expires_delta=timedelta(seconds=-1))
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=_payload(),
+    )
+    assert response.status_code == 401
+
+
+def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
+    token = _register_and_token(client)
+    captured = {}
+
+    async def fake_chat(**kwargs):
+        captured.update(kwargs)
+        return {
+            "id": "test-completion",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
+        }
+
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", fake_chat)
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.settings.AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=_payload(),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["choices"][0]["message"]["content"] == "OK"
+    assert captured["model"] == "gemma4:12b"
+    assert captured["max_tokens"] == 32
+    assert "url" not in captured
+
+
+def test_proxy_rejects_unapproved_model(client, monkeypatch):
+    token = _register_and_token(client)
+    called = False
+
+    async def fake_chat(**kwargs):
+        nonlocal called
+        called = True
+        return {}
+
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", fake_chat)
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=_payload(model="http://169.254.169.254/latest/meta-data/"),
+    )
+    assert response.status_code == 400
+    assert called is False
+
+
+def test_proxy_rejects_client_supplied_upstream_url(client):
+    token = _register_and_token(client)
+    payload = _payload(upstream_url="http://169.254.169.254/latest/meta-data/")
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=payload,
+    )
+    assert response.status_code == 422
+
+
+def test_proxy_rejects_oversized_body(client):
+    token = _register_and_token(client)
+    payload = _payload(messages=[{"role": "user", "content": "x" * 70_000}])
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=payload,
+    )
+    assert response.status_code in (413, 422)
+
+
+def test_proxy_returns_sanitized_upstream_failure(client, monkeypatch):
+    token = _register_and_token(client)
+
+    async def failed_chat(**kwargs):
+        raise RuntimeError("sensitive upstream detail")
+
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", failed_chat)
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.settings.AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=_payload(),
+    )
+    assert response.status_code == 502
+    assert "sensitive upstream detail" not in response.text
