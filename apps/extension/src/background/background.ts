@@ -598,7 +598,7 @@ async function handleAIDiscoverModels(message: any, sendResponse: (response: any
     let result: any;
     if (providerId === "ollama") {
       const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
-      const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\\/+$/, "");
+      const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
       const sessionToken = await getCredential("backend_session");
       if (!sessionToken) throw new Error("Connect your backend session in AI Settings before discovering Ollama models.");
       const response = await fetch(`${backendUrl}/api/v1/ai/models`, {
