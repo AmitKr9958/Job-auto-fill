@@ -24,6 +24,7 @@ from .resumes import ResumeCreate, ResumeRead, ResumeUpdate, ResumeVersionCreate
 from .skills import CertificationCreate, CertificationRead, SkillCreate, SkillRead, SkillUpdate
 from .user import Token, TokenPayload, UserCreate, UserPublic, UserRead, UserUpdate
 from .work_experience import EducationCreate, EducationRead, WorkExperienceCreate, WorkExperienceRead, WorkExperienceUpdate
+from .analytics import DashboardStatsRead, TrendTrendRead, StatusDistributionRead, MatchScoreDistributionRead, CompanyDistributionRead
 from .scheduled_jobs import ScheduledJobCreate, ScheduledJobRead
 
 __all__ = [
