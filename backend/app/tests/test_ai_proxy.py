@@ -109,6 +109,27 @@ def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
     assert "url" not in captured
 
 
+def test_proxy_rejects_untrusted_server_upstream_host(client, monkeypatch):
+    token = _register_and_token(client)
+    called = False
+
+    async def fake_chat(**kwargs):
+        nonlocal called
+        called = True
+        return {}
+
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", fake_chat)
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.settings.AI_BASE_URL", "http://169.254.169.254/latest")
+    monkeypatch.setattr("backend.app.api.ai_proxy_router.settings.AI_PROXY_ALLOWED_HOSTS", "127.0.0.1,localhost")
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=_payload(),
+    )
+    assert response.status_code == 503
+    assert called is False
+
+
 def test_proxy_rejects_unapproved_model(client, monkeypatch):
     token = _register_and_token(client)
     called = False
