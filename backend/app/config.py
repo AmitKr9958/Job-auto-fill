@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     AI_TIMEOUT_SECONDS: Annotated[int, Field(default=90)] = 90
     AI_FALLBACK_MODE: Annotated[str, Field(default="template")] = "template"
 
+    # AI proxy allowlists are controlled only by backend environment configuration.
+    # Never accept an upstream URL from an API request.
+    AI_PROXY_ALLOWED_HOSTS: Annotated[str, Field(default="127.0.0.1,localhost,::1")] = "127.0.0.1,localhost,::1"
+    AI_ALLOWED_MODELS: Annotated[str, Field(default="")] = ""
+
     # Job discovery config (mirrors the existing job-agent policy)
     MAX_JOB_AGE_DAYS: Annotated[int, Field(default=7)] = 7
     HIGH_RELEVANCE_THRESHOLD: Annotated[float, Field(default=0.70)] = 0.70

@@ -34,7 +34,7 @@ export const PROVIDERS: ProviderDescriptor[] = [
   { id: "fireworks", label: "Fireworks AI", baseUrl: "https://api.fireworks.ai/inference/v1", chatPath: "/chat/completions", modelsPath: "/models", auth: "bearer", chatStyle: "openai", requiresKey: true, supportsDiscovery: true, defaultModel: "accounts/fireworks/models/llama-v3p3-70b-instruct", help: "Requires a Fireworks API key." },
   { id: "mistral", label: "Mistral AI", baseUrl: "https://api.mistral.ai/v1", chatPath: "/chat/completions", modelsPath: "/models", auth: "bearer", chatStyle: "openai", requiresKey: true, supportsDiscovery: true, defaultModel: "mistral-small-latest", help: "Requires a Mistral API key." },
   { id: "xai", label: "xAI", baseUrl: "https://api.x.ai/v1", chatPath: "/chat/completions", modelsPath: "/models", auth: "bearer", chatStyle: "openai", requiresKey: true, supportsDiscovery: true, defaultModel: "grok-3-mini", help: "Requires an xAI API key." },
-  { id: "ollama", label: "Ollama (local)", baseUrl: "http://127.0.0.1:11434/v1", chatPath: "/chat/completions", modelsPath: "/api/tags", modelsBaseUrl: "http://127.0.0.1:11434", auth: "none", chatStyle: "openai", requiresKey: false, supportsDiscovery: true, defaultModel: "gemma4:12b", help: "Local inference. Allow the extension origin in OLLAMA_ORIGINS." },
+  { id: "ollama", label: "Ollama (local)", baseUrl: "http://127.0.0.1:11434/v1", chatPath: "/chat/completions", modelsPath: "/api/tags", modelsBaseUrl: "http://127.0.0.1:11434", auth: "none", chatStyle: "openai", requiresKey: false, supportsDiscovery: true, defaultModel: "gemma4:12b", help: "Local inference through the authenticated JobPilot backend gateway." },
   { id: "lmstudio", label: "LM Studio (local)", baseUrl: "http://127.0.0.1:1234/v1", chatPath: "/chat/completions", modelsPath: "/models", auth: "none", chatStyle: "openai", requiresKey: false, supportsDiscovery: true, defaultModel: "local-model", help: "Local OpenAI-compatible server." },
   { id: "local", label: "Local OpenAI-compatible", baseUrl: "http://127.0.0.1:8080/v1", chatPath: "/chat/completions", modelsPath: "/models", auth: "bearer", chatStyle: "openai", requiresKey: false, supportsDiscovery: true, defaultModel: "local-model", help: "User-configured local endpoint." },
   { id: "custom", label: "Custom OpenAI-compatible", baseUrl: "", chatPath: "/chat/completions", modelsPath: "/models", auth: "bearer", chatStyle: "openai", requiresKey: true, supportsDiscovery: true, defaultModel: "", help: "Provide your own base URL and model ID." },
@@ -80,6 +80,7 @@ export type ErrorKind =
   | "context_limit"
   | "provider_unavailable"
   | "unconfigured"
+  | "auth_required"
   | "unknown";
 
 export function classifyAIError(status: number | null, body: string, error?: any, requiresKey = true): ErrorKind {
@@ -116,6 +117,7 @@ export function friendlyError(kind: ErrorKind, status: number | null): string {
     context_limit: "The prompt exceeds the model's context window. Shorten the input.",
     provider_unavailable: "The provider is unavailable. Check the endpoint or use a fallback.",
     unconfigured: "No AI provider is configured with a valid key and model.",
+    auth_required: "Your backend session is missing or expired. Sign in to JobPilot and replace the session token in AI Settings.",
     unknown: `The AI request failed${status ? ` (HTTP ${status})` : ""}. Check AI Settings for details.`,
   };
   return map[kind];

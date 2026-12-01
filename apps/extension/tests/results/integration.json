@@ -53,7 +53,7 @@
     {
       "name": "greenhouse.html: values present in DOM",
       "passed": true,
-      "detail": "{\"full_name\":\"Amit Kumar\",\"email\":\"amit.kr9958@gmail.com\",\"phone\":\"+91 9958622764\",\"location\":\"Delhi NCR\",\"linkedin_url\":\"https://linkedin.com/in/amit\",\"experience\":\"11\",\"cover_letter\":\"Experienced Power BI developer.\"}"
+      "detail": "{\"full_name\":\"Test Candidate\",\"email\":\"candidate@example.invalid\",\"phone\":\"+1 202-555-0100\",\"location\":\"Delhi NCR\",\"linkedin_url\":\"https://www.linkedin.com/in/example-candidate\",\"experience\":\"11\",\"cover_letter\":\"Experienced Power BI developer.\"}"
     },
     {
       "name": "greenhouse.html: no form submission triggered",
@@ -93,7 +93,7 @@
     {
       "name": "lever.html: values present in DOM",
       "passed": true,
-      "detail": "{\"name\":\"Amit Kumar\",\"email\":\"amit.kr9958@gmail.com\",\"phone\":\"+91 9958622764\",\"designation\":\"Senior Power BI Developer\"}"
+      "detail": "{\"name\":\"Test Candidate\",\"email\":\"candidate@example.invalid\",\"phone\":\"+1 202-555-0100\",\"designation\":\"Senior Power BI Developer\"}"
     },
     {
       "name": "lever.html: no form submission triggered",
@@ -128,7 +128,7 @@
     {
       "name": "workday.html: values present in DOM",
       "passed": true,
-      "detail": "{\"candidateName\":\"Amit Kumar\",\"emailAddress\":\"amit.kr9958@gmail.com\",\"phoneNumber\":\"+91 9958622764\",\"location\":\"Delhi NCR\",\"experienceLevel\":\"11\",\"linkedIn\":\"https://linkedin.com/in/amit\",\"noticePeriod\":\"30 days\",\"workAuth\":\"CHECKED:Yes\",\"answer\":\"Experienced Power BI developer.\"}"
+      "detail": "{\"candidateName\":\"Test Candidate\",\"emailAddress\":\"candidate@example.invalid\",\"phoneNumber\":\"+1 202-555-0100\",\"location\":\"Delhi NCR\",\"experienceLevel\":\"11\",\"linkedIn\":\"https://www.linkedin.com/in/example-candidate\",\"noticePeriod\":\"30 days\",\"workAuth\":\"CHECKED:Yes\",\"answer\":\"Experienced Power BI developer.\"}"
     },
     {
       "name": "workday.html: no form submission triggered",
@@ -168,7 +168,7 @@
     {
       "name": "generic.html: values present in DOM",
       "passed": true,
-      "detail": "{\"fullName\":\"Amit Kumar\",\"email\":\"amit.kr9958@gmail.com\",\"phone\":\"+91 9958622764\",\"location\":\"Delhi NCR\",\"education\":\"B.Tech\",\"noticePeriod\":\"30 days\",\"expectedSalary\":\"2500000\",\"coverLetter\":\"Experienced Power BI developer.\"}"
+      "detail": "{\"fullName\":\"Test Candidate\",\"email\":\"candidate@example.invalid\",\"phone\":\"+1 202-555-0100\",\"location\":\"Delhi NCR\",\"education\":\"B.Tech\",\"noticePeriod\":\"30 days\",\"expectedSalary\":\"2500000\",\"coverLetter\":\"Experienced Power BI developer.\"}"
     },
     {
       "name": "generic.html: no form submission triggered",

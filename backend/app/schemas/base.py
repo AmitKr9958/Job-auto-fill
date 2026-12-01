@@ -1,6 +1,7 @@
 """Shared Pydantic responses & errors."""
 
 
+from datetime import datetime
 from typing import Any, Generic, List, TypeVar
 
 from pydantic import BaseModel, Field, ConfigDict

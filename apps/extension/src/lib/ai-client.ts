@@ -6,6 +6,7 @@
  */
 
 import { generateId } from "./messaging";
+import { getCredential } from "./credentials";
 
 export interface AIProvider {
   baseUrl: string;
@@ -95,23 +96,32 @@ export async function generateAIAnswer(
   const prompt = buildPrompt(cleanQuestion, profile, context);
 
   try {
-    const response = await fetch(`${config.baseUrl}/chat/completions`, {
+    let endpoint = `${config.baseUrl}/chat/completions`;
+    let headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.apiKey}`,
+    };
+    if (provider === "ollama") {
+      const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
+      const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
+      const backendOrigin = new URL(backendUrl);
+      const localBackend = backendOrigin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(backendOrigin.hostname);
+      if ((!localBackend && backendOrigin.protocol !== "https:") || backendOrigin.username || backendOrigin.password || backendOrigin.search || backendOrigin.hash) {
+        throw new Error("Use HTTPS for a remote backend gateway. HTTP is permitted only for localhost.");
+      }
+      const sessionToken = await getCredential("backend_session");
+      if (!sessionToken) throw new Error("Connect your backend session in AI Settings before using Ollama.");
+      endpoint = `${backendUrl}/api/v1/ai/chat/completions`;
+      headers = { "Content-Type": "application/json", Authorization: `Bearer ${sessionToken}` };
+    }
+    const response = await fetch(endpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${config.apiKey}`,
-      },
+      headers,
       body: JSON.stringify({
         model: selectedModel,
         messages: [
-          {
-            role: "system",
-            content: getSystemPrompt(context || ""),
-          },
-          {
-            role: "user",
-            content: prompt,
-          },
+          { role: "system", content: getSystemPrompt(context || "") },
+          { role: "user", content: prompt },
         ],
         temperature,
         max_tokens: config.maxTokens,
@@ -121,6 +131,9 @@ export async function generateAIAnswer(
 
     if (!response.ok) {
       const error = await response.text();
+      if (provider === "ollama" && (response.status === 401 || response.status === 403)) {
+        throw new Error("Your backend session is missing or expired. Sign in to JobPilot and replace the session token in AI Settings.");
+      }
       console.error("[JobPilot Pro] AI API error:", error);
       throw new Error(`AI API error: ${response.status}`);
     }

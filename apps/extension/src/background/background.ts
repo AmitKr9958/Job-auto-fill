@@ -568,7 +568,7 @@ async function handleAISaveConfig(message: any, sendResponse: (response: any) =>
 async function handleAISetCredential(message: any, sendResponse: (response: any) => void) {
   try {
     const providerId = String(message.providerId || "");
-    if (!getProvider(providerId)) throw new Error("Unknown provider");
+    if (providerId !== "backend_session" && !getProvider(providerId)) throw new Error("Unknown provider");
     await putCredential(providerId, message.apiKey || "");
     const meta = (await listCredentialMeta()).find((m) => m.providerId === providerId) || {
       providerId, configured: false, masked: null, updatedAt: null, encryption: null,
@@ -595,8 +595,22 @@ async function handleAIDiscoverModels(message: any, sendResponse: (response: any
     if (!descriptor) throw new Error("Unknown provider");
     const config = message.config || await getAIConfig();
     const pc = config.providers?.[providerId] || {};
-    const apiKey = await getCredential(providerId);
-    const result = await discoverModels(descriptor, { baseUrl: pc.baseUrl, apiKey });
+    let result: any;
+    if (providerId === "ollama") {
+      const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
+      const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
+      const sessionToken = await getCredential("backend_session");
+      if (!sessionToken) throw new Error("Connect your backend session in AI Settings before discovering Ollama models.");
+      const response = await fetch(`${backendUrl}/api/v1/ai/models`, {
+        headers: { "Authorization": `Bearer ${sessionToken}`, "Accept": "application/json" },
+      });
+      if (!response.ok) throw new Error(response.status === 401 ? "Backend session is invalid or expired. Sign in again in AI Settings." : `Backend model discovery failed (HTTP ${response.status}).`);
+      const body = await response.json();
+      result = { models: Array.isArray(body.models) ? body.models : [], status: "connected", message: "Models loaded through the authenticated backend gateway." };
+    } else {
+      const apiKey = await getCredential(providerId);
+      result = await discoverModels(descriptor, { baseUrl: pc.baseUrl, apiKey });
+    }
     if (message.config) {
       const patch = { ...config };
       patch.providers[providerId] = {

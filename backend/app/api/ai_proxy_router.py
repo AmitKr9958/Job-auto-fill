@@ -1,81 +1,163 @@
-"""Proxy router: routes extension requests to Ollama via backend.
+"""Authenticated, bounded proxy for the configured server-side Ollama endpoint.
 
-Security note: The extension runs in Chrome with a chrome-extension:// origin.
-Browsers block cross-origin fetch to Ollama (http://127.0.0.1:11434) because
-Ollama does not emit permissive CORS headers for extension origins.
-
-The backend receives the request, validates the user session, then calls Ollama
-server-to-server (no CORS involved). No secrets cross the browser boundary.
+The destination is taken only from trusted backend settings. Request bodies cannot
+supply URLs, headers, or provider credentials.
 """
-
 from __future__ import annotations
 
+import json
 import logging
-from typing import Any, Dict, List
+from typing import Literal
+from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.requests import Request
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+import httpx
 
-from ..core import dependency
-from ..db import session as db_session
-from ..services.ai import ollama_chat
+from ..config import settings
+from ..core.dependency import get_current_user
+from ..services.ai import AIUnavailableError, ollama_chat
 
-router = APIRouter(prefix="", tags=["AI Proxy"])
-
+router = APIRouter(tags=["AI Proxy"])
 logger = logging.getLogger(__name__)
 
+MAX_BODY_BYTES = 64 * 1024
+MAX_MESSAGES = 40
+MAX_CONTENT_CHARS = 16_000
 
-def get_db():
-    with db_session.get_db() as db:
-        yield db
+
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["system", "user", "assistant"]
+    content: str = Field(min_length=1, max_length=MAX_CONTENT_CHARS)
+
+
+class ChatCompletionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: str = Field(min_length=1, max_length=128)
+    messages: list[ChatMessage] = Field(min_length=1, max_length=MAX_MESSAGES)
+    max_tokens: int = Field(default=1024, ge=1, le=8192)
+    temperature: float = Field(default=0.3, ge=0.0, le=2.0, allow_inf_nan=False)
+    stream: Literal[False] = False
+
+
+def _validate_trusted_destination() -> None:
+    """Reject untrusted/ambiguous upstream destinations before any network call."""
+    parsed = urlsplit(settings.AI_BASE_URL)
+    allowed_hosts = {
+        item.strip().lower()
+        for item in settings.AI_PROXY_ALLOWED_HOSTS.split(",")
+        if item.strip()
+    }
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not host
+        or host not in allowed_hosts
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI provider endpoint is not allowed by server configuration",
+        )
+
+
+@router.get("/models")
+async def proxy_ollama_models(current: dict = Depends(get_current_user)):
+    """Return model IDs from the configured Ollama server through the same auth gate."""
+    del current
+    _validate_trusted_destination()
+    parsed = urlsplit(settings.AI_BASE_URL)
+    tags_url = f"{parsed.scheme}://{parsed.netloc}/api/tags"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(tags_url)
+            response.raise_for_status()
+            body = response.json()
+        allowed_models = {settings.AI_MODEL}
+        allowed_models.update(
+            item.strip()
+            for item in settings.AI_ALLOWED_MODELS.split(",")
+            if item.strip()
+        )
+        models = [
+            str(item.get("name") or item.get("model"))
+            for item in (body.get("models") or [])
+            if isinstance(item, dict)
+            and (item.get("name") or item.get("model")) in allowed_models
+        ]
+        return {"models": sorted(set(models))}
+    except Exception as exc:
+        logger.warning("AI proxy: model discovery failed (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI model discovery is temporarily unavailable",
+        ) from None
 
 
 @router.post("/chat/completions")
 async def proxy_chat_completions(
     request: Request,
-    db: Session = Depends(get_db),
+    current: dict = Depends(get_current_user),
 ):
-    """Proxy chat completions request from extension to Ollama.
+    # Authentication is resolved by FastAPI's standard dependency, which
+    # validates Bearer JWT, expiry, token type, user existence and active state.
+    del current  # Identity is required; no user-specific data is accepted here.
 
-    The extension's browser context cannot reach Ollama directly due to CORS.
-    The backend is the trusted middleman: it validates the session, then calls
-    Ollama server-to-server.
-    """
-    try:
-        payload = await request.json()
-    except Exception as exc:
-        logger.warning("AI proxy: bad JSON: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid JSON payload",
-        ) from exc
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="Request body is too large")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from None
 
-    # Validate the user is authenticated (proxy requires token).
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="Request body is too large")
+        chunks.append(chunk)
+
     try:
-        current = await dependency.get_current_user(request)
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
-        ) from None
+        raw = json.loads(b"".join(chunks))
+        payload = ChatCompletionRequest.model_validate(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError, TypeError):
+        raise HTTPException(status_code=422, detail="Invalid chat completion request") from None
+
+    allowed_models = {settings.AI_MODEL}
+    allowed_models.update(
+        item.strip()
+        for item in settings.AI_ALLOWED_MODELS.split(",")
+        if item.strip()
+    )
+    if payload.model not in allowed_models:
+        raise HTTPException(status_code=400, detail="Requested model is not enabled on this server")
+
+    _validate_trusted_destination()
 
     try:
         result = await ollama_chat(
-            messages=payload.get("messages", []),
-            model=payload.get("model", "gemma4:12b"),
-            max_tokens=payload.get("max_tokens", 1024),
+            messages=[message.model_dump() for message in payload.messages],
+            model=payload.model,
+            max_tokens=payload.max_tokens,
+            temperature=payload.temperature,
         )
         return result
-    except services.AINotAvailableError as exc:
-        logger.warning("AI proxy: Ollama unavailable: %s", exc)
+    except AIUnavailableError:
+        logger.warning("AI proxy: configured provider returned no usable completion")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI provider temporarily unavailable",
-        ) from exc
+        ) from None
     except Exception as exc:
-        logger.exception("AI proxy: generation failed")
+        # Do not log upstream response bodies, request content, credentials or URLs.
+        logger.warning("AI proxy: upstream request failed (%s)", type(exc).__name__)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="AI generation failed",
-        ) from exc
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="AI provider request failed",
+        ) from None
