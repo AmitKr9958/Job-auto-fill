@@ -53,12 +53,12 @@ def test_proxy_rejects_invalid_token(client):
 
 
 def test_proxy_rejects_disabled_user(client, test_db):
-    from backend.app.models import User
+    from backend.app import models
 
     token = _register_and_token(client, "disabled@example.invalid")
     db = test_db()
     try:
-        user = db.query(User).filter(User.email == "disabled@example.invalid").first()
+        user = db.query(models.User).filter(User.email == "disabled@example.invalid").first()
         assert user is not None
         user.is_active = False
         db.commit()
