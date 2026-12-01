@@ -130,8 +130,9 @@ export default function AISettings() {
     const normalized = backendUrl.trim().replace(/\/+$/, "");
     let parsed: URL;
     try { parsed = new URL(normalized); } catch { notify("Enter a valid backend URL.", true); return; }
-    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
-      notify("Backend URL must be a plain HTTP(S) origin/base URL without credentials, query or fragment.", true); return;
+    const localHttp = parsed.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname);
+    if ((!localHttp && parsed.protocol !== "https:") || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      notify("Use HTTPS for remote backends. Plain HTTP is allowed only for localhost. Do not send a session token to an untrusted host.", true); return;
     }
     setBusy(true);
     await new Promise<void>((resolve) => chrome.storage.local.set({ ai_backend_url: normalized }, resolve));
