@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import importlib
 
 import pytest
 
 from backend.app.core.security import create_access_token
 
+ai_proxy_module = importlib.import_module("backend.app.api.ai_proxy_router")
 
-def _register_and_token(client, email="proxy@example.invalid"):
+
+def _register_and_token(client, email="proxy@example.com"):
     response = client.post(
         "/api/v1/auth/register",
         json={"email": email, "password": "StrongProxyPass123", "full_name": "Proxy Test"},
@@ -37,7 +40,7 @@ def test_proxy_requires_bearer_token(client, monkeypatch):
         called = True
         return {"choices": [{"message": {"content": "OK"}}]}
 
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", fake_chat)
+    monkeypatch.setattr(ai_proxy_module, "ollama_chat", fake_chat)
     response = client.post("/api/v1/ai/chat/completions", json=_payload())
     assert response.status_code == 401
     assert called is False
@@ -55,10 +58,10 @@ def test_proxy_rejects_invalid_token(client):
 def test_proxy_rejects_disabled_user(client, test_db):
     from backend.app import models
 
-    token = _register_and_token(client, "disabled@example.invalid")
+    token = _register_and_token(client, "disabled@example.com")
     db = test_db()
     try:
-        user = db.query(models.User).filter(User.email == "disabled@example.invalid").first()
+        user = db.query(models.User).filter(models.User.email == "disabled@example.invalid").first()
         assert user is not None
         user.is_active = False
         db.commit()
@@ -95,8 +98,8 @@ def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
             "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
         }
 
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", fake_chat)
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.settings.AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setattr(ai_proxy_module, "ollama_chat", fake_chat)
+    monkeypatch.setattr(ai_proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
     response = client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
@@ -119,9 +122,9 @@ def test_proxy_rejects_untrusted_server_upstream_host(client, monkeypatch):
         called = True
         return {}
 
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", fake_chat)
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.settings.AI_BASE_URL", "http://169.254.169.254/latest")
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.settings.AI_PROXY_ALLOWED_HOSTS", "127.0.0.1,localhost")
+    monkeypatch.setattr(ai_proxy_module, "ollama_chat", fake_chat)
+    monkeypatch.setattr(ai_proxy_module.settings, "AI_BASE_URL", "http://169.254.169.254/latest")
+    monkeypatch.setattr(ai_proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1,localhost")
     response = client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
@@ -140,7 +143,7 @@ def test_proxy_rejects_unapproved_model(client, monkeypatch):
         called = True
         return {}
 
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", fake_chat)
+    monkeypatch.setattr(ai_proxy_module, "ollama_chat", fake_chat)
     response = client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
@@ -179,7 +182,7 @@ def test_proxy_returns_sanitized_upstream_failure(client, monkeypatch):
         raise RuntimeError("sensitive upstream detail")
 
     monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", failed_chat)
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.settings.AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setattr(ai_proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
     response = client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
