@@ -103,7 +103,7 @@ export async function generateAIAnswer(
     };
     if (provider === "ollama") {
       const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
-      const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\\/+$/, "");
+      const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
       const sessionToken = await getCredential("backend_session");
       if (!sessionToken) throw new Error("Connect your backend session in AI Settings before using Ollama.");
       endpoint = `${backendUrl}/api/v1/ai/chat/completions`;
