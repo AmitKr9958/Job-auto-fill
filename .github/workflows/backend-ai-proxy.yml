@@ -33,3 +33,23 @@ jobs:
 
       - name: Run proxy and authentication tests
         run: python -m pytest -q backend/app/tests/test_ai_proxy.py backend/app/tests/test_users.py
+
+  extension-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install extension dependencies
+        working-directory: apps/extension
+        run: npm install --no-audit --no-fund
+
+      - name: Build Chrome extension
+        working-directory: apps/extension
+        run: npm run build
