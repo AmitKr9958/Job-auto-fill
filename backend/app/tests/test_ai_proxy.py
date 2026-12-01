@@ -4,10 +4,11 @@ from __future__ import annotations
 from datetime import timedelta
 
 from backend.app.core.security import create_access_token
-from backend.app.main import app
 
-proxy_route = next(route for route in app.routes if getattr(route, "path", None) == "/api/v1/ai/chat/completions")
-proxy_globals = proxy_route.endpoint.__globals__
+
+def _proxy_globals(client):
+    route = next(route for route in client.app.routes if getattr(route, "path", None) == "/api/v1/ai/chat/completions")
+    return route.endpoint.__globals__
 
 
 def _register_and_token(client, email="proxy@example.com"):
@@ -32,6 +33,7 @@ def _payload(**overrides):
 
 
 def test_proxy_requires_bearer_token(client, monkeypatch):
+    proxy_globals = _proxy_globals(client)
     called = False
 
     async def fake_chat(**kwargs):
@@ -86,6 +88,7 @@ def test_proxy_rejects_expired_token(client, monkeypatch):
 
 
 def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
+    proxy_globals = _proxy_globals(client)
     token = _register_and_token(client)
     captured = {}
 
@@ -113,6 +116,7 @@ def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
 
 
 def test_proxy_rejects_untrusted_server_upstream_host(client, monkeypatch):
+    proxy_globals = _proxy_globals(client)
     token = _register_and_token(client)
     called = False
 
@@ -134,6 +138,7 @@ def test_proxy_rejects_untrusted_server_upstream_host(client, monkeypatch):
 
 
 def test_proxy_rejects_unapproved_model(client, monkeypatch):
+    proxy_globals = _proxy_globals(client)
     token = _register_and_token(client)
     called = False
 
@@ -175,6 +180,7 @@ def test_proxy_rejects_oversized_body(client):
 
 
 def test_proxy_returns_sanitized_upstream_failure(client, monkeypatch):
+    proxy_globals = _proxy_globals(client)
     token = _register_and_token(client)
 
     async def failed_chat(**kwargs):
