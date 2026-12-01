@@ -78,10 +78,17 @@ async def proxy_ollama_models(current: dict = Depends(get_current_user)):
             response = await client.get(tags_url)
             response.raise_for_status()
             body = response.json()
+        allowed_models = {settings.AI_MODEL}
+        allowed_models.update(
+            item.strip()
+            for item in settings.AI_ALLOWED_MODELS.split(",")
+            if item.strip()
+        )
         models = [
             str(item.get("name") or item.get("model"))
             for item in (body.get("models") or [])
-            if isinstance(item, dict) and (item.get("name") or item.get("model"))
+            if isinstance(item, dict)
+            and (item.get("name") or item.get("model")) in allowed_models
         ]
         return {"models": sorted(set(models))}
     except Exception as exc:
