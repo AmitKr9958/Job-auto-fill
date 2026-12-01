@@ -39,6 +39,6 @@ Access tokens expire according to `ACCESS_TOKEN_EXPIRE_MINUTES` (default 30 minu
 
 ## Verification status and limitations
 
-A focused backend test module was added at `backend/app/tests/test_ai_proxy.py`, and a GitHub Actions workflow was added to run it with the existing authentication tests. These tests have **not yet been executed in this editing environment**. GitHub Actions must report green before treating the change as test-verified.
+A focused backend test module was added at `backend/app/tests/test_ai_proxy.py`, and GitHub Actions runs it with the existing authentication tests. **Run 46622239460 passed:** 34 tests passed (proxy security/contract plus existing authentication tests). The same run's Chrome extension TypeScript/build job also passed. The proxy tests use a mocked Ollama service for deterministic contract tests; they do not prove real model generation.
 
 Real Ollama generation, PostgreSQL integration, Chrome extension UI interaction, and full Chrome E2E remain unverified here. Streaming is intentionally unsupported rather than silently emulated. This work does not establish overall production readiness.
