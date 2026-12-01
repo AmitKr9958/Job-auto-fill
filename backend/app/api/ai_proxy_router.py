@@ -146,6 +146,7 @@ async def proxy_chat_completions(
             messages=[message.model_dump() for message in payload.messages],
             model=payload.model,
             max_tokens=payload.max_tokens,
+            temperature=payload.temperature,
         )
         return result
     except AIUnavailableError:
