@@ -9,8 +9,16 @@ from backend.app.core.security import create_access_token
 
 def _proxy_globals(client):
     test_app = sys.modules["conftest"].app
-    route = next(route for route in test_app.routes if getattr(route, "name", None) == "proxy_chat_completions")
-    return route.endpoint.__globals__
+    routes = list(test_app.routes)
+    matches = [
+        route for route in routes
+        if getattr(route, "name", None) == "proxy_chat_completions"
+        or str(getattr(route, "path", "")).endswith("/chat/completions")
+    ]
+    if not matches:
+        details = [(getattr(route, "path", None), getattr(route, "name", None), type(route).__name__) for route in routes]
+        raise AssertionError(f"Proxy route missing from app: {details}")
+    return matches[0].endpoint.__globals__
 
 
 def _register_and_token(client, email="proxy@example.com"):
