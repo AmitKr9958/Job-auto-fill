@@ -80,6 +80,7 @@ export type ErrorKind =
   | "context_limit"
   | "provider_unavailable"
   | "unconfigured"
+  | "auth_required"
   | "unknown";
 
 export function classifyAIError(status: number | null, body: string, error?: any, requiresKey = true): ErrorKind {
@@ -116,6 +117,7 @@ export function friendlyError(kind: ErrorKind, status: number | null): string {
     context_limit: "The prompt exceeds the model's context window. Shorten the input.",
     provider_unavailable: "The provider is unavailable. Check the endpoint or use a fallback.",
     unconfigured: "No AI provider is configured with a valid key and model.",
+    auth_required: "Your backend session is missing or expired. Sign in to JobPilot and replace the session token in AI Settings.",
     unknown: `The AI request failed${status ? ` (HTTP ${status})` : ""}. Check AI Settings for details.`,
   };
   return map[kind];
