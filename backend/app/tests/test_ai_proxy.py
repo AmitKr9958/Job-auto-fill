@@ -106,6 +106,7 @@ def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
     assert response.json()["choices"][0]["message"]["content"] == "OK"
     assert captured["model"] == "gemma4:12b"
     assert captured["max_tokens"] == 32
+    assert captured["temperature"] == 0
     assert "url" not in captured
 
 
