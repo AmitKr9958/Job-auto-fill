@@ -61,7 +61,7 @@ def test_proxy_rejects_disabled_user(client, test_db):
     token = _register_and_token(client, "disabled@example.com")
     db = test_db()
     try:
-        user = db.query(models.User).filter(models.User.email == "disabled@example.invalid").first()
+        user = db.query(models.User).filter(models.User.email == "disabled@example.com").first()
         assert user is not None
         user.is_active = False
         db.commit()
@@ -181,7 +181,7 @@ def test_proxy_returns_sanitized_upstream_failure(client, monkeypatch):
     async def failed_chat(**kwargs):
         raise RuntimeError("sensitive upstream detail")
 
-    monkeypatch.setattr("backend.app.api.ai_proxy_router.ollama_chat", failed_chat)
+    monkeypatch.setattr(ai_proxy_module, "ollama_chat", failed_chat)
     monkeypatch.setattr(ai_proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
     response = client.post(
         "/api/v1/ai/chat/completions",
