@@ -171,17 +171,51 @@ async function attempt(target: Target, task: Task, system: string, user: string,
   const descriptor = getProvider(target.providerId);
   if (!descriptor) throw new Error("Unknown provider");
   const started = Date.now();
-  const { url, init } = buildChatRequest({
-    provider: descriptor,
-    baseUrl: target.baseUrl,
-    apiKey: target.apiKey || "",
-    model: target.model,
-    system,
-    user,
-    temperature: config.temperature,
-    maxTokens: config.maxTokens,
-    timeoutMs: config.timeoutMs,
-  });
+  let url: string;
+  let init: RequestInit;
+  if (target.providerId === "ollama") {
+    // Ollama requests go through the authenticated backend proxy. The JWT is
+    // stored only in the encrypted credential vault, never in sync storage.
+    const gateway = await new Promise<{ baseUrl?: string }>((resolve) => {
+      chrome.storage.local.get(["ai_backend_url"], (r: any) => resolve(r || {}));
+    });
+    const backendUrl = String(gateway.baseUrl || "http://localhost:8000").replace(/\\/+$/, "");
+    const sessionToken = await getCredential("backend_session");
+    if (!sessionToken) {
+      const err: any = new Error("Connect your backend session in AI Settings before using Ollama.");
+      err.kind = "unconfigured";
+      throw err;
+    }
+    url = `${backendUrl}/api/v1/ai/chat/completions`;
+    init = {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({
+        model: target.model,
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+        temperature: config.temperature,
+        max_tokens: config.maxTokens,
+        stream: false,
+      }),
+    };
+  } else {
+    const built = buildChatRequest({
+      provider: descriptor,
+      baseUrl: target.baseUrl,
+      apiKey: target.apiKey || "",
+      model: target.model,
+      system,
+      user,
+      temperature: config.temperature,
+      maxTokens: config.maxTokens,
+      timeoutMs: config.timeoutMs,
+    });
+    url = built.url;
+    init = built.init;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
   try {
