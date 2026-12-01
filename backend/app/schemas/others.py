@@ -1,5 +1,7 @@
 """Screening, interview, automation, notification, subscription, integration, audit, ai-usage, search-history schemas."""
 
+from datetime import datetime
+
 
 from typing import Any, Dict, List, Optional
 
