@@ -82,6 +82,9 @@ export default function AISettings() {
   const [health, setHealth] = useState<any>(null);
   const [importText, setImportText] = useState("");
   const [showImport, setShowImport] = useState(false);
+  const [backendUrl, setBackendUrl] = useState("http://localhost:8000");
+  const [backendToken, setBackendToken] = useState("");
+  const [backendTokenConfigured, setBackendTokenConfigured] = useState(false);
 
   const notify = (text: string, error = false) => {
     setToast({ text, error });
@@ -89,9 +92,12 @@ export default function AISettings() {
   };
 
   const load = async () => {
+    const storedGateway = await new Promise<any>((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
+    setBackendUrl(storedGateway?.ai_backend_url || "http://localhost:8000");
     const [r, custom] = await Promise.all([send({ type: "AI_GET_STATE" }), send({ type: "AI_CUSTOM_PROVIDERS" })]);
     if (r?.success) {
       setState(r.data);
+      setBackendTokenConfigured(!!r.data.credentials?.some((item: any) => item.providerId === "backend_session" && item.configured));
       setCustomList(custom?.data?.customProviders || []);
       const p = r.data.config.providers[providerId];
       setBaseUrl(p?.baseUrl || "");
@@ -118,6 +124,34 @@ export default function AISettings() {
     const r = await send({ type: "AI_SAVE_CONFIG", config: next });
     if (r?.success) { setState({ ...state, config: next }); notify(message); }
     else notify(r?.error || "Save failed", true);
+  };
+
+  const saveBackendGateway = async () => {
+    const normalized = backendUrl.trim().replace(/\/+$/, "");
+    let parsed: URL;
+    try { parsed = new URL(normalized); } catch { notify("Enter a valid backend URL.", true); return; }
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      notify("Backend URL must be a plain HTTP(S) origin/base URL without credentials, query or fragment.", true); return;
+    }
+    setBusy(true);
+    await new Promise<void>((resolve) => chrome.storage.local.set({ ai_backend_url: normalized }, resolve));
+    let result: any = { success: true };
+    if (backendToken.trim()) {
+      result = await send({ type: "AI_SET_CREDENTIAL", providerId: "backend_session", apiKey: backendToken.trim() });
+    }
+    setBusy(false);
+    if (!result?.success) { notify(result?.error || "Could not save backend session.", true); return; }
+    setBackendToken("");
+    setBackendTokenConfigured(backendToken.trim() ? true : backendTokenConfigured);
+    notify("Backend gateway settings saved. Ollama requests will use this authenticated gateway.");
+  };
+
+  const removeBackendSession = async () => {
+    setBusy(true);
+    const r = await send({ type: "AI_DELETE_CREDENTIAL", providerId: "backend_session" });
+    setBusy(false);
+    if (r?.success) { setBackendTokenConfigured(false); setBackendToken(""); notify("Backend session removed."); }
+    else notify(r?.error || "Could not remove backend session.", true);
   };
 
   const saveKey = async () => {
@@ -225,6 +259,25 @@ export default function AISettings() {
     </div>
 
     {busy && <div className="progress" style={{ marginTop: 12 }}><i style={{ width: "60%" }} /></div>}
+
+    <div className="card" style={{ marginTop: 16 }}>
+      <h2>Backend gateway — required for Ollama</h2>
+      <div className="small" style={{ marginBottom: 10 }}>
+        Ollama requests are sent through your authenticated JobPilot backend. Sign in to your backend first
+        (POST /api/v1/auth/login), then paste the returned access_token here. The token is encrypted in the
+        extension credential vault and is never stored in Chrome sync storage.
+      </div>
+      <div className="grid">
+        <div><label>Backend URL</label><input style={{ width: "100%" }} value={backendUrl} onChange={(e) => setBackendUrl(e.target.value)} placeholder="http://localhost:8000" /></div>
+        <div><label>Backend access token (JWT)</label><input style={{ width: "100%" }} type="password" autoComplete="off" value={backendToken} onChange={(e) => setBackendToken(e.target.value)} placeholder={backendTokenConfigured ? "Saved token — enter only to replace" : "Paste access_token from backend login"} /></div>
+      </div>
+      <div className="row" style={{ marginTop: 10 }}>
+        <button className="primary" onClick={saveBackendGateway} disabled={busy}>Save backend connection</button>
+        <button className="danger" onClick={removeBackendSession} disabled={busy || !backendTokenConfigured}>Remove saved session</button>
+        <span className={`pill ${backendTokenConfigured ? "ok" : "warn"}`}>{backendTokenConfigured ? "Session token saved" : "Session token required"}</span>
+      </div>
+      <div className="small">Access tokens expire according to your backend JWT settings. When expired, sign in again and replace the token.</div>
+    </div>
 
     <div className="card" style={{ marginTop: 16 }}>
       <h2>A. Active AI configuration</h2>
