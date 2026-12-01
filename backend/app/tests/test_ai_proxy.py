@@ -2,37 +2,55 @@
 from __future__ import annotations
 
 from datetime import timedelta
-import sys
+import importlib
 
-from backend.app.core.security import create_access_token
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from backend.app import models
+from backend.app.core.security import create_access_token, hash_password
+from backend.app.db import session as db_session
 
-def _all_routes(routes):
-    for route in routes:
-        yield route
-        nested = getattr(route, "router", None)
-        if nested is not None and hasattr(nested, "routes"):
-            yield from _all_routes(nested.routes)
-
-
-def _proxy_globals(client):
-    test_app = sys.modules["conftest"].app
-    routes = list(_all_routes(test_app.routes))
-    route = next(
-        route for route in routes
-        if getattr(route, "name", None) == "proxy_chat_completions"
-        or str(getattr(route, "path", "")).endswith("/chat/completions")
-    )
-    return route.endpoint.__globals__
+proxy_module = importlib.import_module("backend.app.api.ai_proxy_router")
 
 
-def _register_and_token(client, email="proxy@example.com"):
-    response = client.post(
-        "/api/v1/auth/register",
-        json={"email": email, "password": "StrongProxyPass123", "full_name": "Proxy Test"},
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["access_token"]
+@pytest.fixture
+def proxy_client(test_db):
+    """Mount the real proxy router against an isolated in-memory test DB."""
+    app = FastAPI()
+    app.include_router(proxy_module.router, prefix="/api/v1/ai")
+
+    def override_get_db():
+        db = test_db()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[db_session.get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+def _register_and_token(test_db, email="proxy@example.com", active=True):
+    db = test_db()
+    try:
+        user = models.User(
+            email=email,
+            password_hash=hash_password("StrongProxyPass123"),
+            role="user",
+            is_active=active,
+            is_email_verified=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        token = create_access_token(user.id)
+        return token, user.id
+    finally:
+        db.close()
 
 
 def _payload(**overrides):
@@ -47,8 +65,7 @@ def _payload(**overrides):
     return body
 
 
-def test_proxy_requires_bearer_token(client, monkeypatch):
-    proxy_globals = _proxy_globals(client)
+def test_proxy_requires_bearer_token(proxy_client, monkeypatch):
     called = False
 
     async def fake_chat(**kwargs):
@@ -56,14 +73,14 @@ def test_proxy_requires_bearer_token(client, monkeypatch):
         called = True
         return {"choices": [{"message": {"content": "OK"}}]}
 
-    monkeypatch.setitem(proxy_globals, "ollama_chat", fake_chat)
-    response = client.post("/api/v1/ai/chat/completions", json=_payload())
+    monkeypatch.setattr(proxy_module, "ollama_chat", fake_chat)
+    response = proxy_client.post("/api/v1/ai/chat/completions", json=_payload())
     assert response.status_code == 401
     assert called is False
 
 
-def test_proxy_rejects_invalid_token(client):
-    response = client.post(
+def test_proxy_rejects_invalid_token(proxy_client):
+    response = proxy_client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": "Bearer not-a-valid-token"},
         json=_payload(),
@@ -71,20 +88,28 @@ def test_proxy_rejects_invalid_token(client):
     assert response.status_code == 401
 
 
-def test_proxy_rejects_disabled_user(client, test_db):
-    from backend.app import models
+def test_proxy_rejects_expired_token(proxy_client):
+    token = create_access_token(1, expires_delta=timedelta(seconds=-1))
+    response = proxy_client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=_payload(),
+    )
+    assert response.status_code == 401
 
-    token = _register_and_token(client, "disabled@example.com")
+
+def test_proxy_rejects_disabled_user(proxy_client, test_db):
+    token, user_id = _register_and_token(test_db, "disabled@example.com")
     db = test_db()
     try:
-        user = db.query(models.User).filter(models.User.email == "disabled@example.com").first()
+        user = db.query(models.User).filter(models.User.id == user_id).first()
         assert user is not None
         user.is_active = False
         db.commit()
     finally:
         db.close()
 
-    response = client.post(
+    response = proxy_client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
         json=_payload(),
@@ -92,19 +117,8 @@ def test_proxy_rejects_disabled_user(client, test_db):
     assert response.status_code == 401
 
 
-def test_proxy_rejects_expired_token(client, monkeypatch):
-    token = create_access_token(1, expires_delta=timedelta(seconds=-1))
-    response = client.post(
-        "/api/v1/ai/chat/completions",
-        headers={"Authorization": f"Bearer {token}"},
-        json=_payload(),
-    )
-    assert response.status_code == 401
-
-
-def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
-    proxy_globals = _proxy_globals(client)
-    token = _register_and_token(client)
+def test_proxy_success_uses_server_configured_provider(proxy_client, test_db, monkeypatch):
+    token, _ = _register_and_token(test_db)
     captured = {}
 
     async def fake_chat(**kwargs):
@@ -115,9 +129,9 @@ def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
             "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
         }
 
-    monkeypatch.setitem(proxy_globals, "ollama_chat", fake_chat)
-    monkeypatch.setattr(proxy_globals["settings"], "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
-    response = client.post(
+    monkeypatch.setattr(proxy_module, "ollama_chat", fake_chat)
+    monkeypatch.setattr(proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
+    response = proxy_client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
         json=_payload(),
@@ -130,9 +144,8 @@ def test_proxy_success_uses_server_configured_provider(client, monkeypatch):
     assert "url" not in captured
 
 
-def test_proxy_rejects_untrusted_server_upstream_host(client, monkeypatch):
-    proxy_globals = _proxy_globals(client)
-    token = _register_and_token(client)
+def test_proxy_rejects_untrusted_server_upstream_host(proxy_client, test_db, monkeypatch):
+    token, _ = _register_and_token(test_db)
     called = False
 
     async def fake_chat(**kwargs):
@@ -140,10 +153,10 @@ def test_proxy_rejects_untrusted_server_upstream_host(client, monkeypatch):
         called = True
         return {}
 
-    monkeypatch.setitem(proxy_globals, "ollama_chat", fake_chat)
-    monkeypatch.setattr(proxy_globals["settings"], "AI_BASE_URL", "http://169.254.169.254/latest")
-    monkeypatch.setattr(proxy_globals["settings"], "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1,localhost")
-    response = client.post(
+    monkeypatch.setattr(proxy_module, "ollama_chat", fake_chat)
+    monkeypatch.setattr(proxy_module.settings, "AI_BASE_URL", "http://169.254.169.254/latest")
+    monkeypatch.setattr(proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1,localhost")
+    response = proxy_client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
         json=_payload(),
@@ -152,9 +165,8 @@ def test_proxy_rejects_untrusted_server_upstream_host(client, monkeypatch):
     assert called is False
 
 
-def test_proxy_rejects_unapproved_model(client, monkeypatch):
-    proxy_globals = _proxy_globals(client)
-    token = _register_and_token(client)
+def test_proxy_rejects_unapproved_model(proxy_client, test_db, monkeypatch):
+    token, _ = _register_and_token(test_db)
     called = False
 
     async def fake_chat(**kwargs):
@@ -162,8 +174,8 @@ def test_proxy_rejects_unapproved_model(client, monkeypatch):
         called = True
         return {}
 
-    monkeypatch.setitem(proxy_globals, "ollama_chat", fake_chat)
-    response = client.post(
+    monkeypatch.setattr(proxy_module, "ollama_chat", fake_chat)
+    response = proxy_client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
         json=_payload(model="http://169.254.169.254/latest/meta-data/"),
@@ -172,10 +184,10 @@ def test_proxy_rejects_unapproved_model(client, monkeypatch):
     assert called is False
 
 
-def test_proxy_rejects_client_supplied_upstream_url(client):
-    token = _register_and_token(client)
+def test_proxy_rejects_client_supplied_upstream_url(proxy_client, test_db):
+    token, _ = _register_and_token(test_db)
     payload = _payload(upstream_url="http://169.254.169.254/latest/meta-data/")
-    response = client.post(
+    response = proxy_client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
         json=payload,
@@ -183,10 +195,10 @@ def test_proxy_rejects_client_supplied_upstream_url(client):
     assert response.status_code == 422
 
 
-def test_proxy_rejects_oversized_body(client):
-    token = _register_and_token(client)
+def test_proxy_rejects_oversized_body(proxy_client, test_db):
+    token, _ = _register_and_token(test_db)
     payload = _payload(messages=[{"role": "user", "content": "x" * 70_000}])
-    response = client.post(
+    response = proxy_client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
         json=payload,
@@ -194,16 +206,15 @@ def test_proxy_rejects_oversized_body(client):
     assert response.status_code in (413, 422)
 
 
-def test_proxy_returns_sanitized_upstream_failure(client, monkeypatch):
-    proxy_globals = _proxy_globals(client)
-    token = _register_and_token(client)
+def test_proxy_returns_sanitized_upstream_failure(proxy_client, test_db, monkeypatch):
+    token, _ = _register_and_token(test_db)
 
     async def failed_chat(**kwargs):
         raise RuntimeError("sensitive upstream detail")
 
-    monkeypatch.setitem(proxy_globals, "ollama_chat", failed_chat)
-    monkeypatch.setattr(proxy_globals["settings"], "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
-    response = client.post(
+    monkeypatch.setattr(proxy_module, "ollama_chat", failed_chat)
+    monkeypatch.setattr(proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "127.0.0.1")
+    response = proxy_client.post(
         "/api/v1/ai/chat/completions",
         headers={"Authorization": f"Bearer {token}"},
         json=_payload(),
