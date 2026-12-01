@@ -23,8 +23,6 @@ class Education(Base):
     gpa = Column(Float, nullable=True)
     description = Column(Text, nullable=True)
     is_ged_or_hsd = Column(Boolean, nullable=False, default=False)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="education")
 

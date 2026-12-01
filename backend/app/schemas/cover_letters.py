@@ -1,13 +1,10 @@
 """Cover letters schemas."""
 
-from __future__ import annotations
-
 from datetime import datetime
-from typing import Optional
+from pydantic import BaseModel, Field, ConfigDict
 
-from pydantic import BaseModel
 
-from .base import BaseResponse
+
 
 
 class CoverLetterCreate(BaseModel):
@@ -34,7 +31,5 @@ class CoverLetterRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.cover_letters import CoverLetter
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True

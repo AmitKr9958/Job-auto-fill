@@ -47,17 +47,17 @@ __all__ = [
     # companies
     "CompanyRead", "CompanyCreate", "CompanyUpdate",
     # screening
-    "ScreeningQuestionRead",
+    "ScreeningQuestionRead", "ScreeningAnswerCreate", "ScreeningAnswerRead",
     # interview
     "InterviewRecordCreate", "InterviewRecordRead",
     # automation
-    "AutomationTaskRead", "AutomationLogRead",
+    "AutomationTaskCreate", "AutomationTaskRead", "AutomationLogRead",
     # notifications
-    "NotificationRead", "NotificationPreferenceRead",
+    "NotificationRead", "NotificationPreferenceRead", "NotificationPreferenceUpdate",
     # subscriptions
-    "SubscriptionRead",
+    "SubscriptionRead", "SubscriptionCreate", "SubscriptionUpdate",
     # integrations
-    "UserIntegrationRead",
+    "UserIntegrationRead", "UserIntegrationCreate",
     # skills
     "SkillCreate", "SkillRead", "SkillUpdate",
     "CertificationCreate", "CertificationRead",

@@ -1,13 +1,10 @@
 """Screening, interview, automation, notification, subscription, integration, audit, ai-usage, search-history schemas."""
 
-from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
-from .base import BaseResponse
 
 
 # --------------------------------------------------------------------------- #
@@ -23,10 +20,8 @@ class ScreeningQuestionRead(BaseModel):
     placeholder: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from ..db.models.screening_questions import ScreeningQuestion
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class ScreeningAnswerCreate(BaseModel):
@@ -43,13 +38,10 @@ class ScreeningAnswerRead(BaseModel):
     is_optional: bool = False
     created_at: datetime
 
-    class Config:
-        from ..db.models.screening_answers import ScreeningAnswer
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True# --------------------------------------------------------------------------- #
 # Interview
 # --------------------------------------------------------------------------- #
-class InterviewRecordCreate(BaseModel):
     stage: str
     status: str = "upcoming"
     scheduled_date: Optional[str] = None
@@ -69,13 +61,21 @@ class InterviewRecordRead(BaseModel):
     interview_date: Optional[str] = None
     interviewer: Optional[str] = None
     notes: Optional[str] = None
+
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.interview_records import InterviewRecord
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
+
+class InterviewRecordCreate(BaseModel):
+    job_id: int
+    stage: str
+    status: str = "upcoming"
+    scheduled_date: Optional[str] = None
+    interview_date: Optional[str] = None
+    interviewer: Optional[str] = None
+    notes: Optional[str] = None
 
 
 # --------------------------------------------------------------------------- #
@@ -97,10 +97,8 @@ class AutomationTaskRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.automation_tasks import AutomationTask
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class AutomationLogRead(BaseModel):
@@ -111,10 +109,8 @@ class AutomationLogRead(BaseModel):
     payload_json: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from ..db.models.automation_logs import AutomationLog
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 # --------------------------------------------------------------------------- #
@@ -132,10 +128,8 @@ class NotificationRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.notifications import Notification
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class NotificationPreferenceRead(BaseModel):
@@ -147,10 +141,8 @@ class NotificationPreferenceRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.notification_preferences import NotificationPreference
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class SubscriptionRead(BaseModel):
@@ -165,10 +157,8 @@ class SubscriptionRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.subscriptions import Subscription
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class UserIntegrationRead(BaseModel):
@@ -181,10 +171,8 @@ class UserIntegrationRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.user_integrations import UserIntegration
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class AIUsageRead(BaseModel):
@@ -200,10 +188,8 @@ class AIUsageRead(BaseModel):
     cost_usd: Optional[float] = None
     created_at: datetime
 
-    class Config:
-        from ..db.models.ai_usage_logs import AIUsageLog
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class ResumeOptimizeIn(BaseModel):
@@ -257,10 +243,8 @@ class JobSearchHistoryRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.job_search_history import JobSearchHistory
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 # Audit log (referenced by admin endpoints)
@@ -309,9 +293,7 @@ class AuditLogRead(BaseModel):
     ip_address: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from ..db.models.audit_logs import AuditLog
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 

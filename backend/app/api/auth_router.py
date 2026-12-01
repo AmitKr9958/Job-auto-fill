@@ -40,7 +40,7 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     if not user.is_email_verified:
         raise HTTPException(status_code=403, detail="Email not verified")
     token = security.create_access_token(user.id)
-    return {"access_token": token, "token_type": "bearer", "user": schemas.UserPublic.from_orm(user)}
+    return {"access_token": token, "token_type": "bearer", "user": schemas.UserPublic.model_validate(user)}
 
 
 @router.post("/refresh", response_model=schemas.Token)
@@ -53,4 +53,4 @@ def refresh_token(refresh: Annotated[str, Depends(lambda: __import__("jose", fro
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     token = security.create_access_token(user.id)
-    return {"access_token": token, "token_type": "bearer", "user": schemas.UserPublic.from_orm(user)}
+    return {"access_token": token, "token_type": "bearer", "user": schemas.UserPublic.model_validate(user)}

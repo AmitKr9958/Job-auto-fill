@@ -20,8 +20,6 @@ class ResumeVersion(Base):
     content_json = Column(String(20000), nullable=True)  # structured sections
     generated_from_job_id = Column(Integer, ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
     keyword_coverage = Column(Float, nullable=True)  # 0-1
-    created_at = None
-    updated_at = None
 
     resume = relationship("Resume", back_populates="versions")
     source_job = relationship("Job", foreign_keys=[generated_from_job_id])

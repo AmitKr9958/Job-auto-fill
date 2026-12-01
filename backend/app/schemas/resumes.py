@@ -1,13 +1,13 @@
 """Resumes & resume versions schemas."""
 
-from __future__ import annotations
 
+
+from datetime import datetime
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
-from .base import BaseResponse
 
 
 class ResumeCreate(BaseModel):
@@ -36,13 +36,11 @@ class ResumeRead(BaseModel):
     keyword_coverage: Optional[float] = None
     is_master: bool = True
     export_path: Optional[str] = None
-    created_at: datetime
-    updated_at: datetime
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
-    class Config:
-        from ..db.models.resumes import Resume
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class ResumeVersionCreate(BaseModel):
@@ -61,10 +59,8 @@ class ResumeVersionRead(BaseModel):
     content_json: Optional[str] = None
     generated_from_job_id: Optional[int] = None
     keyword_coverage: Optional[float] = None
-    created_at: datetime
-    updated_at: datetime
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
-    class Config:
-        from ..db.models.resume_versions import ResumeVersion
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True

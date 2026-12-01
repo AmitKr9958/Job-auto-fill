@@ -35,7 +35,7 @@ def bulk_create(payload: schemas.JobBulkCreate, current: dict = Depends(dependen
 @router.get("", response_model=schemas.JobList)
 def list_jobs(page: int = 1, page_size: int = 50, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
     items, total = services.job.list_all(db, page, page_size)
-    return {"total": total, "page": page, "page_size": page_size, "items": [schemas.JobRead.from_orm(j) for j in items]}
+    return {"total": total, "page": page, "page_size": page_size, "items": [schemas.JobRead.model_validate(j) for j in items]}
 
 
 @router.get("/{job_id}", response_model=schemas.JobRead)
@@ -58,7 +58,7 @@ def match_job(job_id: int, current: dict = Depends(dependency.get_current_user),
     match = db.query(models.JobMatchScore).filter(models.JobMatchScore.job_id == job.id, models.JobMatchScore.user_id == user.id).first()
     if not match:
         raise HTTPException(status_code=500, detail="match not persisted")
-    return schemas.JobMatchRead.from_orm(match)
+    return schemas.JobMatchRead.model_validate(match)
 
 
 @router.post("/{job_id}/match/recompute", response_model=schemas.JobMatchRead)
@@ -79,7 +79,7 @@ def recompute_match(job_id: int, current: dict = Depends(dependency.get_current_
 def search_jobs(payload: schemas.JobSearch, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
     """Search jobs by title/description keywords with advanced filters."""
     jobs = services.job.search(db, payload.keywords, payload)
-    return [schemas.JobRead.from_orm(j) for j in jobs]
+    return [schemas.JobRead.model_validate(j) for j in jobs]
 
 
 def _build_candidate(db: Session, user_id: int) -> dict:

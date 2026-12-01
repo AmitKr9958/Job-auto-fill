@@ -39,8 +39,6 @@ class JobMatchScore(Base):
     job = relationship("Job", back_populates="match_scores")
     user = relationship("User", back_populates="match_scores")
 
-    created_at = None
-    updated_at = None
 
     def __repr__(self) -> str:
         return f"<JobMatchScore job_id={self.job_id} user_id={self.user_id} score={self.match_score}>"

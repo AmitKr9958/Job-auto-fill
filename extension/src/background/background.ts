@@ -1,6 +1,6 @@
 // Background service worker — message routing + sync status + backend bridge.
 
-import { connectToBackend } from "../lib/messaging";
+import { MESSAGING_CHANNEL } from "../lib/messaging";
 
 chrome.runtime.onInstalled.addListener(() => {
   console.log("[JobPilot] onboarding first run");
@@ -26,7 +26,7 @@ chrome.alarms.create("health-ping", { periodInMinutes: 1 });
 
 chrome.idle.onStateChanged.addListener((newState) => {
   if (newState === "idle") {
-    chrome.storage.sync.get("extensions/ai-jobpilot-pro", (data) => {
+    chrome.storage.sync.get("extensions/ai-jobpilot-pro", () => {
       console.log("[JobPilot] IDLE — pausing browser tasks");
     });
   }

@@ -1,13 +1,9 @@
 """Application & application sub-entity schemas."""
 
-from __future__ import annotations
 
-from datetime import datetime
-from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
-from .base import BaseResponse
 
 
 class ApplicationCreate(BaseModel):
@@ -42,10 +38,8 @@ class ApplicationRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.applications import Application
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class ApplicationEventRead(BaseModel):
@@ -56,10 +50,8 @@ class ApplicationEventRead(BaseModel):
     occurred_at: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from ..db.models.application_events import ApplicationEvent
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class ApplicationEventCreate(BaseModel):
@@ -77,7 +69,5 @@ class ApplicationDocumentRead(BaseModel):
     is_primary: bool = False
     created_at: datetime
 
-    class Config:
-        from ..db.models.application_documents import ApplicationDocument
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True

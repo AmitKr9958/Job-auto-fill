@@ -19,8 +19,6 @@ class Skill(Base):
     category = Column(String(128), nullable=True)  # e.g. "Power BI", "SQL"
     proficiency = Column(Float, nullable=False, default=3.0)  # 0-5
     is_core = Column(Boolean, nullable=False, default=True)
-    created_at = None
-    updated_at = None
 
     user = relationship("User", back_populates="skills")
 

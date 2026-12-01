@@ -21,7 +21,7 @@ def get_db():
 @router.get("", response_model=schemas.Paginated[schemas.ApplicationRead])
 def list_applications(page: int = 1, page_size: int = 50, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
     items, total = services.application_list_by_user(db, current["user"].id, page, page_size)
-    return {"total": total, "page": page, "page_size": page_size, "items": [schemas.ApplicationRead.from_orm(a) for a in items]}
+    return {"total": total, "page": page, "page_size": page_size, "items": [schemas.ApplicationRead.model_validate(a) for a in items]}
 
 
 @router.get("/me", response_model=schemas.Paginated[schemas.ApplicationRead])

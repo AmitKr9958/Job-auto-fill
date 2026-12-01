@@ -25,6 +25,7 @@ def work_upsert(db: Session, user_id: int, obj_in: schemas.WorkExperienceCreate)
     for field, value in _non_none(obj_in.model_dump()).items():
         setattr(inst, field, value)
     db.add(inst)
+    db.flush()
     return inst
 
 
@@ -40,6 +41,7 @@ def education_upsert(db: Session, user_id: int, obj_in: schemas.EducationCreate)
     for field, value in _non_none(obj_in.model_dump()).items():
         setattr(inst, field, value)
     db.add(inst)
+    db.flush()
     return inst
 
 
@@ -55,6 +57,7 @@ def skill_upsert(db: Session, user_id: int, obj_in: schemas.SkillCreate) -> mode
     for field, value in _non_none(obj_in.model_dump()).items():
         setattr(inst, field, value)
     db.add(inst)
+    db.flush()
     return inst
 
 
@@ -70,4 +73,5 @@ def cert_upsert(db: Session, user_id: int, obj_in: schemas.CertificationCreate) 
     for field, value in _non_none(obj_in.model_dump()).items():
         setattr(inst, field, value)
     db.add(inst)
+    db.flush()
     return inst

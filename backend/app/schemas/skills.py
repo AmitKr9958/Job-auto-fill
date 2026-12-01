@@ -1,13 +1,11 @@
 """Skills & Certifications schemas."""
-
-from __future__ import annotations
-
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
 
-from .base import BaseResponse
+
+from pydantic import BaseModel, Field, ConfigDict
+
 
 
 class SkillCreate(BaseModel):
@@ -34,10 +32,8 @@ class SkillRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.skills import Skill
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
 
 
 class CertificationCreate(BaseModel):
@@ -70,7 +66,5 @@ class CertificationRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from ..db.models.certifications import Certification
+    model_config = ConfigDict(from_attributes=True)
 
-        from_attributes = True
