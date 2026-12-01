@@ -34,6 +34,13 @@ def proxy_client(test_db):
     app.dependency_overrides.clear()
 
 
+def test_proxy_routes_are_registered_in_main_application():
+    main_app = sys.modules["conftest"].app
+    paths = main_app.openapi()["paths"]
+    assert "/api/v1/ai/chat/completions" in paths
+    assert "/api/v1/ai/models" in paths
+
+
 def _register_and_token(test_db, email="proxy@example.com", active=True):
     db = test_db()
     try:
