@@ -2,7 +2,9 @@
 
 
 
-from pydantic import BaseModel, Field
+from typing import Optional
+
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class JobSearch(BaseModel):
@@ -29,4 +31,4 @@ class JobSearch(BaseModel):
     description_keywords: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
-        pass
+

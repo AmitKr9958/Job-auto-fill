@@ -16,7 +16,7 @@ from .core import security
 from .db.session import engine, get_db, SessionLocal
 from .db.base import Base
 from .api import (
-    auth_router, health_router, users_router, jobs_router,
+    auth_router, ai_proxy_router, health_router, users_router, jobs_router,
     application_router, resume_router, cover_letter_router,
     company_router, screening_router, interview_router,
     automation_router, notification_router, subscription_router,
@@ -93,6 +93,7 @@ app.include_router(notification_router, prefix="/api/v1/notifications", tags=["N
 app.include_router(subscription_router, prefix="/api/v1/subscriptions", tags=["Subscriptions"])
 app.include_router(integration_router, prefix="/api/v1/integrations", tags=["Integrations"])
 app.include_router(audit_router, prefix="/api/v1/audit", tags=["Admin"])
+app.include_router(ai_proxy_router, prefix="/api/v1/ai", tags=["AI Proxy"])
 app.include_router(ai_usage_router, prefix="/api/v1/ai-usage", tags=["AI"])
 app.include_router(search_history_router, prefix="/api/v1/search-history", tags=["Search"])
 

@@ -33,7 +33,7 @@ def register(payload: schemas.UserCreate, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=schemas.Token)
-def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login(form_data: Annotated[OAuth2PasswordRequestForm, Depends()], db: Session = Depends(get_db)):
     user = services.user.authenticate(db, form_data.username, form_data.password)
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Incorrect email or password")

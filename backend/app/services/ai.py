@@ -51,6 +51,16 @@ async def _chat(
         return resp.json()
 
 
+async def ollama_chat(
+    messages: List[Dict[str, str]],
+    *,
+    model: str = _MODEL,
+    max_tokens: int = 1024,
+) -> Dict[str, Any]:
+    """Low-level Ollama chat completion — returns full JSON response."""
+    return await _chat(messages, model=model, max_tokens=max_tokens)
+
+
 def _extract_content(body: Dict[str, Any]) -> str:
     choices = body.get("choices") or []
     if not choices:
