@@ -7,7 +7,7 @@ from backend.app.core.security import create_access_token
 
 
 def _proxy_globals(client):
-    route = next(route for route in client.app.routes if getattr(route, "path", None) == "/api/v1/ai/chat/completions")
+    route = next(route for route in client.app.routes if getattr(route, "name", None) == "proxy_chat_completions")
     return route.endpoint.__globals__
 
 
