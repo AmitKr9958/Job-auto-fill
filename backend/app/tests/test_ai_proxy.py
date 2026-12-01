@@ -43,6 +43,36 @@ def test_proxy_requires_bearer_token(client, monkeypatch):
     assert called is False
 
 
+def test_proxy_rejects_invalid_token(client):
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": "Bearer not-a-valid-token"},
+        json=_payload(),
+    )
+    assert response.status_code == 401
+
+
+def test_proxy_rejects_disabled_user(client, test_db):
+    from backend.app.models import User
+
+    token = _register_and_token(client, "disabled@example.invalid")
+    db = test_db()
+    try:
+        user = db.query(User).filter(User.email == "disabled@example.invalid").first()
+        assert user is not None
+        user.is_active = False
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        "/api/v1/ai/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json=_payload(),
+    )
+    assert response.status_code == 401
+
+
 def test_proxy_rejects_expired_token(client, monkeypatch):
     token = create_access_token(1, expires_delta=timedelta(seconds=-1))
     response = client.post(
