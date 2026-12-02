@@ -81,7 +81,12 @@ FALLBACK_VALUES = {
 def _build_prompt(job: Dict[str, Any], candidate: Dict[str, Any]) -> str:
     job_desc = job.get("job_description") or ""
     title = job.get("title") or "Untitled"
-    profile = candidate.get("profile") or {}
+    profile = candidate.get("profile")
+    if isinstance(profile, str):
+        profile = {"bio_summary": profile}
+    elif not isinstance(profile, dict):
+        profile = {}
+
     bio = profile.get("bio_summary") or "No bio summary."
     expertise = profile.get("expertise") or []
     skills = profile.get("skills") or []
@@ -172,7 +177,7 @@ def upsert_ai_match(db, job, candidate):
                   "strengths", "missing_skills", "experience_gaps", "potential_concerns",
                   "resume_improvement", "interview_prep", "recommendation", "explanation", "provider"]:
         setattr(sc, field, out.get(field, 0 if field == "skills_matched" else None))
-    sc.match_score = round(out.get("overall_score", base_match_score(job, candidate)) * 100, 2)
+    sc.match_score = round(out.get("overall_score", compute_match(job, candidate)["match_score"]) * 100, 2)
     return sc
 
 

@@ -92,8 +92,10 @@ export default function AISettings() {
   };
 
   const load = async () => {
-    const storedGateway = await new Promise<any>((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
-    setBackendUrl(storedGateway?.ai_backend_url || "http://localhost:8000");
+    // Read from chrome.storage.sync (unified configuration key used by all components)
+    const storedBackend = await new Promise<any>((resolve) => chrome.storage.sync.get("backendUrl", resolve));
+    setBackendUrl(storedBackend?.backendUrl || "http://localhost:8000");
+    const storedAI = await new Promise<any>((resolve) => chrome.storage.sync.get("ai_backend_url", resolve));
     const [r, custom] = await Promise.all([send({ type: "AI_GET_STATE" }), send({ type: "AI_CUSTOM_PROVIDERS" })]);
     if (r?.success) {
       setState(r.data);
@@ -135,7 +137,11 @@ export default function AISettings() {
       notify("Use HTTPS for remote backends. Plain HTTP is allowed only for localhost. Do not send a session token to an untrusted host.", true); return;
     }
     setBusy(true);
-    await new Promise<void>((resolve) => chrome.storage.local.set({ ai_backend_url: normalized }, resolve));
+    // Store in chrome.storage.sync (not local) so the URL syncs across devices and all
+    // extension components (popup, background, options, dashboard) read the same key.
+    const saved = await new Promise<void>((resolve) => chrome.storage.sync.set({ backendUrl: normalized }, resolve));
+    // Ensure AI router and all network clients also read the unified key
+    await new Promise<void>((resolve) => chrome.storage.sync.set({ ai_backend_url: normalized }, resolve));
     let result: any = { success: true };
     if (backendToken.trim()) {
       result = await send({ type: "AI_SET_CREDENTIAL", providerId: "backend_session", apiKey: backendToken.trim() });

@@ -120,7 +120,12 @@ export default function Popup() {
   async function syncWithBackend() {
     setSyncing(true);
     try {
-      const response = await fetch("http://localhost:8000/api/v1/jobs", {
+      const [storedBackend, defaultBackend] = await Promise.all([
+        new Promise(resolve => chrome.storage.sync.get("backendUrl", resolve)),
+        Promise.resolve("http://localhost:8000")
+      ]);
+      const backendUrl = String((storedBackend as any)?.backendUrl || defaultBackend).replace(/\/+$/, "");
+      const response = await fetch(`${backendUrl}/api/v1/jobs`, {
         method: "GET",
         headers: { "Content-Type": "application/json" },
       });
@@ -129,9 +134,12 @@ export default function Popup() {
         await setStorage("jobs", jobs);
         setJobs(jobs);
         showNotification("Synced jobs from backend", "success");
+      } else {
+        showNotification("Failed to sync jobs: " + response.status, "error");
       }
     } catch (error) {
       console.error("Sync failed:", error);
+      showNotification("Sync failed: " + error, "error");
     } finally {
       setSyncing(false);
     }

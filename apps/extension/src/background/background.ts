@@ -589,17 +589,18 @@ async function handleAIDeleteCredential(message: any, sendResponse: (response: a
 }
 
 async function handleAIDiscoverModels(message: any, sendResponse: (response: any) => void) {
-  try {
-    const providerId = String(message.providerId || "");
-    const descriptor = getProvider(providerId);
-    if (!descriptor) throw new Error("Unknown provider");
-    const config = message.config || await getAIConfig();
-    const pc = config.providers?.[providerId] || {};
-    let result: any;
-    if (providerId === "ollama") {
-      const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
-      const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
-      const sessionToken = await getCredential("backend_session");
+    try {
+      const providerId = String(message.providerId || "");
+      const descriptor = getProvider(providerId);
+      if (!descriptor) throw new Error("Unknown provider");
+      const config = message.config || await getAIConfig();
+      const pc = config.providers?.[providerId] || {};
+      let result: any;
+      if (providerId === "ollama") {
+        // Read backend URL from the unified chrome.storage.sync key (same as popup, AI settings, options)
+        const gateway: any = await new Promise((resolve) => chrome.storage.sync.get("backendUrl", resolve));
+        const backendUrl = String((gateway as any)?.backendUrl || "http://localhost:8000").replace(/\/+$/, "");
+        const sessionToken = await getCredential("backend_session");
       if (!sessionToken) throw new Error("Connect your backend session in AI Settings before discovering Ollama models.");
       const response = await fetch(`${backendUrl}/api/v1/ai/models`, {
         headers: { "Authorization": `Bearer ${sessionToken}`, "Accept": "application/json" },
@@ -1009,7 +1010,13 @@ async function initializeState() {
     }
 
     // Load jobs from backend
-    await syncFromBackend("http://localhost:8000");
+    // Get the configured backend URL from extension storage (defaults to localhost for dev)
+    const [storedBackend, defaultBackend] = await Promise.all([
+      new Promise(resolve => chrome.storage.sync.get("backendUrl", resolve)),
+      Promise.resolve("http://localhost:8000")
+    ]);
+    const backendUrl = String((storedBackend as any)?.backendUrl || defaultBackend).replace(/\/+$/, "");
+    await syncFromBackend(backendUrl);
   } catch (error) {
     console.error("[JobPilot Pro] Initialization error:", error);
   }

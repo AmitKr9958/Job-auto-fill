@@ -43,14 +43,25 @@ def _extract_candidates(job: Dict[str, Any], candidate: Dict[str, Any]) -> Dict[
     cand_skill_names = [_norm(s.get("name") or s.get("category") or "") for s in cand_skills if s.get("name") or s.get("category")]
     cand_summary = _norm(candidate.get("bio_summary", ""))
 
+    # Candidate profile (may be a dict or a string)
+    profile = candidate.get("profile")
+    if isinstance(profile, str):
+        profile = {"bio_summary": profile}
+    elif not isinstance(profile, dict):
+        profile = {}
+
     # Candidate designations
     designations = []
     for exp in candidate.get("work_experience") or []:
         d = _norm(exp.get("designation") or exp.get("company") or "")
         if d:
             designations.append(d)
-    for p in candidate.get("profile") or {}:
-        d = _norm(p.get("current_designation") or p.get("headline") or "")
+    # The profile may be a dict of records or a simple string
+    for p in profile.values() if isinstance(profile, dict) else [profile]:
+        if isinstance(p, str):
+            d = _norm(p)
+        else:
+            d = _norm(p.get("current_designation") or p.get("headline") or "")
         if d:
             designations.append(d)
 
@@ -78,7 +89,7 @@ def _overlap_bonus(job_range: Optional[int], cand_range: Optional[int]) -> float
 
 
 def _score_skills(job: Dict, cand: Dict) -> Dict[str, Any]:
-    required_skills = _extract_required_skills(job["job_description"], job["job_title"])
+    required_skills = _extract_required_skills(job["job_description"], job["title"])
     cand_names = set(cand["cand_skills"])
     matched = [s for s in required_skills if _norm(s) in cand_names]
     missing = [s for s in required_skills if _norm(s) not in cand_names]
@@ -193,10 +204,12 @@ def _score_compensation(job: Dict, cand: Dict) -> Dict[str, Any]:
     return {"compensation_match": 1.0, "rationale": "compensation negotiable"}
 
 
-def _score_careergrowth(job: Dict, cand: Dict, disc: Dict) -> Dict[str, Any]:
-    if disc["designation_match"] and disc["designation_match"] >= 0.5:
+def _score_careergrowth(job: Dict, out: Dict) -> Dict[str, Any]:
+    designation = out.get("designation_match", 0.0)
+    skills = out.get("skills_match", 0.0)
+    if designation >= 0.5:
         growth = 1.0
-    elif disc["skills_match"] >= 0.5:
+    elif skills >= 0.5:
         growth = 0.6
     else:
         growth = 0.2
@@ -213,7 +226,7 @@ def compute_match(job: Dict[str, Any], candidate: Dict[str, Any]) -> Dict[str, A
     out.update(_score_experience(job, disc))
     out.update(_score_location(job, disc))
     out.update(_score_compensation(job, disc))
-    out.update(_score_careergrowth(job, disc))
+    out.update(_score_careergrowth(job, out))
 
     # responsibilities: heuristic based on description depth
     if job.get("job_description") and len(job["job_description"]) > 500:
