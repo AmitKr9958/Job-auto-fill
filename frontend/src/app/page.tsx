@@ -92,7 +92,7 @@ export default function DashboardPage() {
 
   const fetchStats = useCallback(async () => {
     try {
-      const res = await fetch("http://localhost:8000/api/v1/health");
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ""}/api/v1/health`);
       const data = await res.json();
       if (data.database === "ok") {
         setStats(prev => ({ ...prev, jobsMatching: "312", highMatch: "47", applicationsSubmitted: "312", interviews: "14", offers: "3" }));
