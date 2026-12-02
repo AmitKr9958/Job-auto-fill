@@ -1,0 +1,42 @@
+name: Scheduled Jobs
+
+on:
+  # Run every 6 hours
+  schedule:
+    - cron: '0 */6 * * *'
+  # Allow manual trigger
+  workflow_dispatch:
+
+jobs:
+  refresh-saved-jobs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh saved jobs
+        run: |
+          curl -X POST \
+            -H "Authorization: Bearer ${{ secrets.RENDER_WEBHOOK_URL }}" \
+            -H "Content-Type: application/json" \
+            -d '{"task_type": "refresh_saved_jobs"}' \
+            ${{ secrets.RENDER_WEBHOOK_URL }}
+
+  cleanup-expired-jobs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clean expired jobs
+        run: |
+          curl -X POST \
+            -H "Authorization: Bearer ${{ secrets.RENDER_WEBHOOK_URL }}" \
+            -H "Content-Type: application/json" \
+            -d '{"task_type": "cleanup_expired_jobs"}' \
+            ${{ secrets.RENDER_WEBHOOK_URL }}
+
+  send-job-alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send job alerts
+        run: |
+          curl -X POST \
+            -H "Authorization: Bearer ${{ secrets.RENDER_WEBHOOK_URL }}" \
+            -H "Content-Type: application/json" \
+            -d '{"task_type": "send_job_alerts"}' \
+            ${{ secrets.RENDER_WEBHOOK_URL }}
