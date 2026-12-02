@@ -1,0 +1,41 @@
+# JobPilot Pro — Render Deployment Configuration
+#
+# Free-tier deployment of the FastAPI backend (Render Blueprint format).
+# Upload this file to Render to create a web service with Docker.
+#
+# Monthly cost: $0 (Render Free Web Service)
+# Services: 1 web service (Docker-based)
+
+name: jobpilot-pro
+services:
+  - type: web
+    name: backend-api
+    runtime: docker
+    dockerfilePath: backend/Dockerfile
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: CREATE_ALL_ON_START
+        value: "false"
+      - key: DATABASE_URL
+        value: <NEON_DATABASE_URL>
+      - key: REDIS_URL
+        value: <REDIS_URL>
+      - key: SECRET_KEY
+        value: <RANDOM_SECRET_KEY>
+      - key: AI_PROVIDER
+        value: ollama
+      - key: AI_BASE_URL
+        value: http://127.0.0.1:11434/v1
+      - key: AI_MODEL
+        value: gemma4:12b
+      - key: AI_FALLBACK_MODE
+        value: template
+      - key: BACKEND_CORS_ORIGINS
+        value: https://jobpilot.vercel.app,http://localhost:3000,http://localhost:5173
+      - key: MAX_JOB_AGE_DAYS
+        value: "7"
+      - key: HIGH_RELEVANCE_THRESHOLD
+        value: "0.70"
+      - key: MEDIUM_RELEVANCE_THRESHOLD
+        value: "0.40"

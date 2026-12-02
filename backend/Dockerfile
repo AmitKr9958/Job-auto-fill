@@ -23,5 +23,6 @@ RUN useradd --create-home --shell /bin/bash appuser \
 USER appuser
 
 EXPOSE 8000
-# Production entrypoint: replace with `alembic upgrade head` before deploy
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
+# Production entrypoint: uvicorn serves the FastAPI app directly.
+# Use 1 worker — Render Free has 512 MB RAM; multiple workers cause OOM.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

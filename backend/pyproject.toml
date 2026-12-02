@@ -24,7 +24,8 @@ dependencies = [
 ]
 
 [project.scripts]
-jobpilot-pro = "app.main:main"
+# Note: No console script defined. The backend is started via `uvicorn app.main:app`
+# or through the Render deployment configuration (see render.yaml).
 
 [tool.pytest.ini_options]
 testpaths = ["app", "tests"]
