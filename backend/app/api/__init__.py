@@ -1,6 +1,6 @@
 """API routers: health, auth, users, jobs."""
+from .analytics_router import router as analytics_router
 from .ai_usage_router import router as ai_usage_router
-from .ai_proxy_router import router as ai_proxy_router
 from .application_router import router as application_router
 from .audit_router import router as audit_router
 from .auth_router import router as auth_router

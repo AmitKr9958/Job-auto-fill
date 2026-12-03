@@ -10,11 +10,13 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import List
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.schema import DropTable
 
 _ROOT = Path(__file__).resolve().parent.parent.parent.parent
 if str(_ROOT) not in sys.path:
@@ -44,8 +46,18 @@ TestSessionLocal = sessionmaker(bind=sync_engine, autoflush=False, expire_on_com
 
 @pytest.fixture(scope="session", autouse=True)
 def _setup_postgres_db():
-    """Create all tables on the test PostgreSQL database once per session."""
-    Base.metadata.drop_all(bind=sync_engine)
+    """Create all tables on the test PostgreSQL database once per session.
+
+    Tables are dropped in reverse DDL-creation order with CASCADE so that FK
+    dependencies (e.g. scheduled_jobs -> users) are never touched while still
+    referenced, which makes drop_all fail on Postgres with
+    DependentObjectsStillExist.
+    """
+    with sync_engine.begin() as conn:
+        # Drop in reverse DDL order (reverse of Base.metadata.sorted_tables),
+        # each with CASCADE so dependent objects (FKs) are cleaned up too.
+        for table in reversed(list(Base.metadata.sorted_tables)):
+            conn.execute(text(f"DROP TABLE IF EXISTS {table.name} CASCADE"))
     Base.metadata.create_all(bind=sync_engine)
     yield
     sync_engine.dispose()
