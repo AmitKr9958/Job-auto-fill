@@ -16,7 +16,7 @@ from .core import security
 from .db.session import engine, get_db, SessionLocal
 from .db.base import Base
 from .api import (
-    analytics_router, ai_usage_router, application_router,
+    analytics_router, ai_proxy_router, ai_usage_router, application_router,
     audit_router, auth_router, automation_router, company_router,
     cover_letter_router, health_router, integration_router, interview_router,
     job_router, jobs_router, notification_router, resume_router,
@@ -95,6 +95,7 @@ app.include_router(integration_router, prefix="/api/v1/integrations", tags=["Int
 app.include_router(audit_router, prefix="/api/v1/audit", tags=["Admin"])
 app.include_router(analytics_router, prefix="/api/v1/analytics", tags=["Analytics"])
 app.include_router(ai_usage_router, prefix="/api/v1/ai-usage", tags=["AI"])
+app.include_router(ai_proxy_router, prefix="/api/v1/ai", tags=["AI Proxy"])
 app.include_router(search_history_router, prefix="/api/v1/search-history", tags=["Search"])
 
 # Custom error payloads for a clean, documented API
