@@ -48,9 +48,22 @@ async def _chat(
             "temperature": temperature,
             "stream": False,
         }
-        resp = await client.post(f"{_OLLAMA_BASE}/chat/completions", json=payload)
-        resp.raise_for_status()
-        return resp.json()
+        try:
+            resp = await client.post(f"{_OLLAMA_BASE}/chat/completions", json=payload)
+            resp.raise_for_status()
+            return resp.json()
+        except httpx.TimeoutException as exc:
+            # Timeouts are "provider unavailable", not a 500: callers rely on
+            # AIUnavailableError to fall back to the deterministic path.
+            raise AIUnavailableError(
+                f"AI provider timed out after {_TIMEOUT}s ({type(exc).__name__})."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise AIUnavailableError(
+                f"AI provider request failed ({type(exc).__name__})."
+            ) from exc
+        except ValueError as exc:  # malformed / non-JSON body
+            raise AIUnavailableError("AI provider returned a non-JSON response.") from exc
 
 
 async def ollama_chat(

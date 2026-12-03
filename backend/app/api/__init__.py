@@ -17,4 +17,5 @@ from .resume_router import router as resume_router
 from .screening_router import router as screening_router
 from .search_history_router import router as search_history_router
 from .subscription_router import router as subscription_router
+from .tasks_router import router as tasks_router
 from .users_router import router as users_router

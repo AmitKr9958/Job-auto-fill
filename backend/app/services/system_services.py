@@ -218,67 +218,143 @@ def scheduled_job_delete(db: Session, job_id: int) -> bool:
 
 
 def saved_job_refresh(db: Session, user_id: int) -> int:
-    """Refresh all active saved jobs: re-fetch listings, remove expired listings."""
-    from .. import models, services as srv
-    saved = db.query(models.SavedJob).filter(
-        models.SavedJob.user_id == user_id, models.SavedJob.is_active == True
-    ).all()
-    refreshed = 0
+    """Re-validate a user's saved jobs against the current job records.
+
+    Returns the number of saved jobs whose listing is still open. Closed
+    listings are recorded in the audit log but are *not* deleted — the user's
+    bookmark history is preserved.
+    """
+    saved = db.query(models.SavedJob).filter(models.SavedJob.user_id == user_id).all()
+    still_open = 0
     for sj in saved:
-        if sj.auto_refresh:
-            refreshes = _refresh_one_saved(db, sj)
-            refreshed += refreshes
-    return refreshed
+        job = sj.job
+        if job is None:
+            continue
+        if job.job_status == "active" and not job.is_deleted:
+            still_open += 1
+        else:
+            audit_create(db, user_id, "saved_job_closed", "saved_job", sj.id)
+    db.commit()
+    return still_open
 
 
-def _refresh_one_saved(db: Session, sj: models.SavedJob) -> int:
-    refreshed = 0
-    if sj.source == "manual":
-        # For manually saved jobs, re-fetch the original URL
-        job = db.query(models.Job).filter(models.Job.id == sj.job_id).first()
-        if job and job.is_active:
-            refreshed += 1
-            # Log a refresh event
-            if sj.user_id:
-                audit_create(db, sj.user_id, "job_refreshed", "saved_job", sj.id)
-            return refreshed
+def job_cleanup_expired(db: Session, user_id: Optional[int] = None) -> int:
+    """Mark jobs as expired when past their closing date or stale for 7+ days.
+
+    Jobs are global records (not owned per user); ``user_id`` is accepted only
+    for signature compatibility with the per-user task loop.
+    """
+    from datetime import datetime, timedelta
+
+    now = datetime.now()
+    cutoff = now - timedelta(days=7)
+    jobs = db.query(models.Job).filter(models.Job.job_status == "active").all()
+    expired = 0
+    for j in jobs:
+        past_close = j.expires_date is not None and j.expires_date < now.date()
+        stale = j.updated_at is not None and j.updated_at < cutoff
+        if past_close or stale:
+            j.job_status = "expired"
+            expired += 1
+    if expired:
+        db.commit()
+    return expired
 
 
 def job_score_boost(db: Session, user_id: int) -> int:
-    """Recompute match scores for recently updated jobs."""
-    from .. import models
-    from ..services.match import upsert_match
+    """Recompute explainable match scores for jobs updated in the last 24 hours.
+
+    Returns the number of jobs rescored. Returns 0 when the user has no profile
+    yet — an unprofiled user has nothing to score against.
+    """
     from datetime import datetime, timedelta
 
+    from ..services.match import upsert_match
+
+    profile = db.query(models.UserProfile).filter(
+        models.UserProfile.user_id == user_id,
+        models.UserProfile.is_deleted == False,  # noqa: E712
+    ).first()
+    if profile is None:
+        return 0
+
+    skills = db.query(models.Skill).filter(models.Skill.user_id == user_id).all()
+    candidate = {
+        "user_id": user_id,
+        "full_name": profile.full_name,
+        "headline": profile.headline,
+        "location": profile.location,
+        "total_experience_years": profile.total_experience_years,
+        "relevant_experience_years": profile.relevant_experience_years,
+        "skills": [
+            getattr(sk, "name", None) or getattr(sk, "skill_name", None)
+            for sk in skills
+        ],
+    }
+    candidate["skills"] = [sk for sk in candidate["skills"] if sk]
+
     cutoff = datetime.now() - timedelta(hours=24)
-    updated = db.query(models.Job).filter(
-        models.Job.user_id == user_id,
-        models.Job.updated_at != None,
+    rows = db.query(models.JobMatchScore).join(
+        models.Job, models.Job.id == models.JobMatchScore.job_id
+    ).filter(
+        models.JobMatchScore.user_id == user_id,
+        models.Job.updated_at != None,  # noqa: E711
         models.Job.updated_at >= cutoff,
     ).all()
+
     boosted = 0
-    for j in updated:
-        candidate = db.query(models.JobCandidate).filter(
-            models.JobCandidate.user_id == user_id, models.JobCandidate.job_id == j.id
-        ).first()
-        if candidate:
-            upsert_match(db, j, candidate.to_dict())
-            boosted += 1
+    for row in rows:
+        job = row.job
+        if job is None:
+            continue
+        upsert_match(db, job, candidate)
+        boosted += 1
+    if boosted:
+        db.commit()
     return boosted
 
 
-def job_cleanup_expired(db: Session, user_id: int) -> int:
-    """Deactivate expired / irrelevant jobs."""
-    from .. import models
+def job_alert_digest(db: Session, user_id: int, threshold: Optional[float] = None) -> int:
+    """Create at most one in-app digest per user per calendar day.
+
+    Counts active jobs scored at or above ``threshold`` (0-100). Returns 1 when a
+    notification was created, 0 when there was nothing to report or a digest was
+    already sent today. Idempotent by construction so a retried scheduler run
+    cannot spam the user.
+    """
     from datetime import datetime, timedelta
 
-    cutoff = datetime.now() - timedelta(days=7)
-    expired = db.query(models.Job).filter(
-        models.Job.user_id == user_id,
-        models.Job.updated_at != None,
-        models.Job.updated_at < cutoff,
+    cutoff_score = (settings.MEDIUM_RELEVANCE_THRESHOLD * 100.0) if threshold is None else threshold
+    since = datetime.now() - timedelta(hours=24)
+    title = f"New job matches ({datetime.now().date().isoformat()})"
+
+    already = db.query(models.Notification).filter(
+        models.Notification.user_id == user_id,
+        models.Notification.title == title,
+    ).first()
+    if already is not None:
+        return 0
+
+    rows = db.query(models.JobMatchScore).join(
+        models.Job, models.Job.id == models.JobMatchScore.job_id
+    ).filter(
+        models.JobMatchScore.user_id == user_id,
+        models.JobMatchScore.match_score >= cutoff_score,
+        models.Job.job_status == "active",
+        models.Job.is_deleted == False,  # noqa: E712
+        models.Job.updated_at != None,  # noqa: E711
+        models.Job.updated_at >= since,
     ).all()
-    for j in expired:
-        j.is_active = False
+    if not rows:
+        return 0
+
+    top = max(rows, key=lambda r: r.match_score)
+    db.add(models.Notification(
+        user_id=user_id,
+        channel="in_app",
+        title=title,
+        body=f"{len(rows)} active job(s) scored >= {cutoff_score:.0f}. Best match: {top.match_score:.0f}/100.",
+        severity="info",
+    ))
     db.commit()
-    return len(expired)
+    return 1

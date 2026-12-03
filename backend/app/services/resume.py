@@ -131,6 +131,19 @@ def _extract_sections(text: str) -> dict:
         if not sections["full_name"] and not sections["email"] and not sections["phone"]:
             if len(lines[i]) < 80 and not lines[i].startswith(('#','-','*','|','http','www')):
                 sections["full_name"] = lines[i]
+        elif (
+            # Typical resume header: name on line 1, job title on line 2.
+            # Without this, an unlabelled title line was silently dropped.
+            sections["full_name"] == lines[i - 1]
+            and not sections["headline"]
+            and not sections["email"]
+            and not sections["phone"]
+            and len(lines[i]) < 120
+            and "@" not in line
+            and not re.search(r'\d{3}[\s-]\d{3}[\s-]\d{4}', line)
+            and not re.fullmatch(r'[\d\s\-+().]{7,20}', line)
+        ):
+            sections["headline"] = lines[i]
 
         if not sections["email"] and "@" in line:
             import re

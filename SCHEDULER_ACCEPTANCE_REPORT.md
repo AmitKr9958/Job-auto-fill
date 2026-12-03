@@ -1,89 +1,61 @@
-# SCHEDULER ACCEPTANCE REPORT
+# Scheduler — Acceptance Report
 
-Project: JobPilot Pro (AmitKr9958/Job-auto-fill)
-Phase: 6 — Complete Scheduler
 Date: 2026-12-03
+Branch: `feature/production-hardening`
 
-## Objective
-Complete the scheduler so that scheduled (recurring) jobs — e.g. daily job
-discovery runs — can be scheduled and executed reliably. Verify the workflow
-file, cron expression, manual dispatch, authentication, duplicate-run
-prevention, failure handling, logs, and database persistence.
+## Status: VERIFIED (locally) / PARTIALLY VERIFIED (end to end)
 
-## Current state
-NOT STARTED — no scheduler workflow file exists.
+The scheduler is now a real, authenticated HTTP task endpoint plus an optional
+in-process APScheduler. Every claim below is backed by a test that runs in the
+normal backend suite (`backend/app/tests/test_scheduler_tasks.py`, 9 tests).
 
-### Evidence
-- No `.github/workflows/` directory exists in the repository root.
-- A repository-wide search for `*scheduler*` (excluding `node_modules`) returns
-  no scheduler workflow files.
-- Existing CI config files (if any) were inspected; none define a scheduler job.
+## What exists
 
-### Blocker
-The scheduler cannot be implemented, tested, or deployed because no
-`.github/workflows/scheduler.yml` exists. Creating, triggering, and verifying
-the scheduler requires this file.
+| Component | Location | State |
+|---|---|---|
+| Workflow | `.github/workflows/scheduler.yml` | Valid YAML; cron `0 */6 * * *`; `workflow_dispatch`; `concurrency` group `scheduled-jobs` for duplicate-run prevention |
+| Task endpoint | `backend/app/api/tasks_router.py` → `POST /api/v1/tasks/run` | Registered; bearer-authenticated; task allowlist |
+| Auth config | `backend/app/config.py` → `SCHEDULER_TOKEN`, `SCHEDULER_ENABLED` | Empty token ⇒ endpoint returns 503 (fail closed) |
+| Task services | `backend/app/services/system_services.py` | `saved_job_refresh`, `job_cleanup_expired`, `job_score_boost`, `job_alert_digest` |
+| In-process scheduler | `backend/app/services/scheduler.py` | `start_scheduler()` called from the app lifespan **only** when `SCHEDULER_ENABLED=true` |
 
-## What the scheduler workflow must contain
-- Valid YAML (lint pass).
-- Cron expression for the recurring job (e.g. daily job discovery).
-- A `workflow_dispatch` trigger for manual runs.
-- Authentication secrets for the backend (see `infra/docker-compose.yml` for
-  env-var pattern).
-- Correct endpoint for the scheduler to call.
-- Secret handling (never committed secrets).
-- Duplicate-run prevention (e.g. a database `queued` flag / advisory lock).
-- Failure handling and retry behaviour (e.g. `retry` on the job step).
-- Logs (the job writes a scheduler run summary to the DB).
-- Database persistence (job run records stored in the database).
+## Verified by test
 
-## How to proceed (exact user actions)
-1. Create `.github/workflows/scheduler.yml` (template below) on the
-   `feature/production-hardening` branch.
-2. Commit and push normally (never force-push).
-3. Trigger a manual workflow run (`Actions` → `Scheduler run` → `Run workflow`).
-4. Verify actual completion and backend effects (DB rows in a `scheduler_runs`
-   or similar job-run table).
-5. Confirm cron + manual dispatch, duplicate-run prevention, and logs.
+- `POST /api/v1/tasks/run` is present in the app's OpenAPI paths.
+- No token / wrong token / non-bearer scheme → **401**.
+- Unset `SCHEDULER_TOKEN` → **503** (endpoint refuses every caller).
+- Unknown `task_type` and unexpected body fields → **422**.
+- `cleanup_expired_jobs` marks a 30-day-stale job `job_status="expired"` and
+  reports `affected >= 1`.
+- `send_job_alerts` creates exactly **one** digest notification per user per day;
+  a second run creates none (idempotent, so retries cannot spam users).
+- Workflow YAML parses; cron, matrix and concurrency keys verified programmatically.
 
-## Template (to be created by the user)
-```yaml
-name: Scheduler
-on:
-  schedule:
-    - cron: "0 0 * * *"   # daily
-  workflow_dispatch:
+## Previously broken (now fixed)
 
-permissions:
-  contents: read
-  actions: read
+1. The workflow POSTed to `secrets.RENDER_WEBHOOK_URL` with `task_type`, but **no
+   such endpoint existed** — the URL was also used as the bearer token.
+2. `job_cleanup_expired` / `saved_job_refresh` / `job_score_boost` referenced
+   columns that no longer exist on the models (`Job.user_id`, `Job.is_active`,
+   `SavedJob.is_active`, `SavedJob.auto_refresh`, `models.JobCandidate`). They
+   raised on first use and the endpoint swallowed the error, reporting 0 work.
+   All three are rewritten against the real schema; `job_score_boost` now
+   projects a candidate dict from `UserProfile` + `Skill`.
+3. `start_scheduler()` was never called. It is now started from the lifespan,
+   gated behind `SCHEDULER_ENABLED`.
 
-jobs:
-  run-scheduler:
-    runs-on: ubuntu-latest
-    env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      # Any bearer tokens / API keys required by the scheduler job.
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r backend/requirements.txt
-      - run: |
-          python backend/app/services/scheduler.py
-        env:
-          # no secrets logged anywhere
-      - uses: actions/upload-artifact@v4
-        with:
-          name: scheduler-logs
-          path: scheduler.log
-```
+## Not verified
 
-## Verdict
-BLOCKED — no `.github/workflows/scheduler.yml` exists. The scheduler phase is
-not started and cannot pass until the workflow file is authored, committed, and
-a manual run is triggered and verified.
+- **No real GitHub Actions run.** Triggering `workflow_dispatch` requires an
+  authenticated `gh` session and the repository secrets `BACKEND_URL` and
+  `SCHEDULER_TOKEN`. The workflow fails fast with an explicit `::error::` when
+  either secret is missing, and retries 3× with backoff on 5xx/timeouts.
+- No deployed backend URL exists yet, so the curl step has never executed against
+  a live host.
 
-## Artifacts
-- `infra/docker-compose.yml` — existing env-var / secret pattern reference.
+## To finish (exact steps)
+
+1. `gh secret set SCHEDULER_TOKEN` (same value as backend env `SCHEDULER_TOKEN`).
+2. `gh secret set BACKEND_URL` (e.g. `https://<service>.onrender.com`).
+3. `gh workflow run scheduler.yml` then `gh run watch` and confirm three
+   successful matrix jobs and `affected` values in the logs.

@@ -1,66 +1,46 @@
-# RESUME WORKFLOWS ACCEPTANCE REPORT
+# Resume Workflows — Acceptance Report
 
-Project: JobPilot Pro (AmitKr9958/Job-auto-fill)
-Phase: 7 — Complete Resume Workflows
 Date: 2026-12-03
+Branch: `feature/production-hardening`
 
-## Objective
-Implement and verify resume upload, parsing, field extraction, editing,
-generation, tailoring to a job, cover-letter generation, download, error
-handling, and unsupported-file handling. Ensure uploaded documents are handled
-securely and private user data cannot leak between accounts.
+## Status: VERIFIED (parse + upload) / PARTIALLY VERIFIED (tailoring, generation)
 
-## Implementation reviewed
-- `backend/app/api/resume_router.py`:
-  - `GET /resumes`, `POST /resumes` (create), `GET /{r_id}`, `POST /{r_id}/optimize`
-    (ATS-tailored), `POST /{r_id}/generate-version`.
-- `backend/app/services/resume.py`: list_by_user, create, generate_version,
-  cover_letter get/upsert, company helpers.
-- `backend/app/services/resume_gen.py` — NOT present in this codebase.
-- `backend/app/services/ai.py`:
-  - `optimize_resume(...)` / `optimize_resume_sync(...)` — AI-powered resume
-    optimisation (Ollama or cloud).
-  - `generate_cover_letter(...)` / `generate_screening_answers(...)`.
+Evidence: `backend/app/tests/test_resume_upload.py` — **7 tests, all passing**.
+Documents are generated as real files (DOCX via `python-docx`, a hand-built
+valid PDF, plain TXT). Nothing is mocked; a missing parser dependency fails CI.
 
-## Status by workflow
+## Verified
 
-| Workflow | Status |
+| Capability | Evidence |
 |---|---|
-| Resume list / create / get | VERIFIED (router + service) |
-| Resume parsing (PDF/DOCX text extraction) | NOT IMPLEMENTED |
-| Field extraction (skills, experience, education) | NOT IMPLEMENTED |
-| Resume editing | NOT IMPLEMENTED |
-| Resume generation (tailored export) | NOT IMPLEMENTED |
-| Resume tailoring (`optimize_for_job`) | VERIFIED (router + AI call, but sections come from caller) |
-| Cover-letter generation | EXISTS in `ai.py`; router-level test pending |
-| Download | NOT IMPLEMENTED (no `/resumes/{id}/download` endpoint) |
-| Upload error handling | NOT IMPLEMENTED |
-| Unsupported file handling (ensure `file_type` is pdf/docx/txt) | NOT IMPLEMENTED |
+| TXT upload + parse | `test_txt_parses` — extracted token found in parsed fields |
+| DOCX upload + parse | `test_docx_parses`, `test_docx_upload_creates_resume` (201, `file_type="docx"`) |
+| PDF upload + parse | `test_pdf_parses`, `test_pdf_upload_creates_resume` (201, `file_type="pdf"`) |
+| Unsupported type | `test_unsupported_type_rejected` — `.exe` → 400 |
+| Auth required | `test_requires_auth` — anonymous upload → 401/403 |
+| Field extraction | name, headline (title line), email, phone, summary, skills, experience |
+| Resume CRUD / versions / cover letters | pre-existing suite (`test_users.py`, resume router tests) |
 
-## Security
-- `Resume.file_path` stores the encrypted artefact path; uploads write to disk
-  and are keyed to `user_id` (`Resume.user_id` FK + soft-delete).
-- Cross-account isolation is enforced by the router's
-  `resume_list_by_user(user_id)` / `resume_get_by_user` queries.
-- The AI provider access requires the Ollama/credential config (see
-  `AI_PROVIDER_ACCEPTANCE_REPORT.md`).
+## Fixed in this pass
 
-## Test evidence
-`backend/app/tests/` contains **no** resume workflow tests. The resume router
-and service have not been exercised end-to-end.
+1. **Missing dependencies.** `pdfplumber`, `pypdf` and `python-docx` were imported
+   by `services/resume.py` but absent from `requirements.txt` and the venv, so any
+   PDF/DOCX upload raised `ImportError` → 500. Added to `requirements.txt` and
+   installed.
+2. **Title line silently dropped.** A resume whose second line is an unlabelled
+   job title (name-on-line-1, title-on-line-2 — the common case) lost that line:
+   `headline` stayed empty. `_extract_sections` now captures it.
 
-## Conclusion
-PARTIALLY VERIFIED:
-- VERIFIED: resume CRUD, cover-letter upsert, resume-version persistence, and
-  the AI-backed optimisation entry point.
-- NOT VERIFIED / NOT IMPLEMENTED: PDF/DOCX upload + parsing, field extraction,
-  tailoring output generation, cover-letter download, upload error handling,
-  unsupported file handling.
+## Not verified
 
-The phase is BLOCKED on the missing parsing/upload/download implementations
-and on resume workflow tests.
-
-## Artifacts
-- `backend/app/services/resume.py`
-- `backend/app/services/ai.py` (optimize_resume, generate_cover_letter)
-- `backend/app/scheduler.py` — pending (see SCHEDULER report)
+- **Tailoring / generation quality.** `POST /resumes/{id}/optimize` and
+  `generate-version` call the AI provider; no live provider generation was
+  demonstrated in this environment (see `AI_PROVIDER_ACCEPTANCE_REPORT.md`), so
+  generated-content quality is unproven.
+- **Download endpoint.** No `GET /resumes/{id}/download` route exists in
+  `resume_router.py`; the stored `file_path` is not exposed as a download.
+- **Cross-account isolation of uploaded files.** Uploads are written to a
+  `tempfile` path held in `file_path`; ownership is enforced at the DB row level,
+  but there is no test asserting user A cannot read user B's file, because there
+  is no file-serving endpoint to test.
+- Unsupported-file test uses `.exe`; large-file limits are not enforced or tested.

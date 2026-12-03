@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     HIGH_RELEVANCE_THRESHOLD: Annotated[float, Field(default=0.70)] = 0.70
     MEDIUM_RELEVANCE_THRESHOLD: Annotated[float, Field(default=0.40)] = 0.40
 
+    # Scheduler / background maintenance tasks
+    # SCHEDULER_TOKEN authenticates the machine caller of POST /api/v1/tasks/run.
+    # Empty token means the endpoint refuses every request (fail closed).
+    SCHEDULER_TOKEN: Annotated[str, Field(default="")] = ""
+    # In-process APScheduler for per-user scheduled_jobs rows.
+    SCHEDULER_ENABLED: Annotated[bool, Field(default=False)] = False
+
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
     def split_cors(cls, v) -> List[str]:

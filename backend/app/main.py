@@ -21,7 +21,7 @@ from .api import (
     cover_letter_router, health_router, integration_router, interview_router,
     job_router, jobs_router, notification_router, resume_router,
     screening_router, search_history_router, subscription_router,
-    users_router,
+    tasks_router, users_router,
 )
 
 # --------------------------------------------------------------------------- #
@@ -55,6 +55,18 @@ async def lifespan(app: FastAPI):
         except Exception:
             Base.metadata.create_all(bind=engine)
             logger.info("Created tables from Base.metadata (dev fallback).")
+
+    if settings.SCHEDULER_ENABLED:
+        try:
+            from .services.scheduler import start_scheduler
+
+            start_scheduler()
+            logger.info("Background scheduler started.")
+        except Exception:
+            logger.exception("Background scheduler failed to start.")
+    else:
+        logger.info("Background scheduler disabled (SCHEDULER_ENABLED=false).")
+
     yield
 
 
@@ -97,6 +109,7 @@ app.include_router(analytics_router, prefix="/api/v1/analytics", tags=["Analytic
 app.include_router(ai_usage_router, prefix="/api/v1/ai-usage", tags=["AI"])
 app.include_router(ai_proxy_router, prefix="/api/v1/ai", tags=["AI Proxy"])
 app.include_router(search_history_router, prefix="/api/v1/search-history", tags=["Search"])
+app.include_router(tasks_router, prefix="/api/v1/tasks", tags=["Tasks"])
 
 # Custom error payloads for a clean, documented API
 @app.exception_handler(security.PolicyViolation)

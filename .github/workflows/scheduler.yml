@@ -1,42 +1,68 @@
 name: Scheduled Jobs
 
 on:
-  # Run every 6 hours
+  # Every 6 hours. GitHub cron is UTC.
   schedule:
     - cron: '0 */6 * * *'
-  # Allow manual trigger
   workflow_dispatch:
 
+# Duplicate-run prevention: one scheduler run at a time; queue rather than cancel.
+concurrency:
+  group: scheduled-jobs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
-  refresh-saved-jobs:
+  run-task:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        task_type:
+          - refresh_saved_jobs
+          - cleanup_expired_jobs
+          - send_job_alerts
     steps:
-      - name: Refresh saved jobs
+      - name: Verify required secrets are present
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          SCHEDULER_TOKEN: ${{ secrets.SCHEDULER_TOKEN }}
         run: |
-          curl -X POST \
-            -H "Authorization: Bearer ${{ secrets.RENDER_WEBHOOK_URL }}" \
-            -H "Content-Type: application/json" \
-            -d '{"task_type": "refresh_saved_jobs"}' \
-            ${{ secrets.RENDER_WEBHOOK_URL }}
+          set -euo pipefail
+          missing=0
+          [ -n "${BACKEND_URL:-}" ] || { echo "::error::secret BACKEND_URL is not set"; missing=1; }
+          [ -n "${SCHEDULER_TOKEN:-}" ] || { echo "::error::secret SCHEDULER_TOKEN is not set"; missing=1; }
+          exit "$missing"
 
-  cleanup-expired-jobs:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Clean expired jobs
+      - name: Run ${{ matrix.task_type }}
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          SCHEDULER_TOKEN: ${{ secrets.SCHEDULER_TOKEN }}
+          TASK_TYPE: ${{ matrix.task_type }}
         run: |
-          curl -X POST \
-            -H "Authorization: Bearer ${{ secrets.RENDER_WEBHOOK_URL }}" \
-            -H "Content-Type: application/json" \
-            -d '{"task_type": "cleanup_expired_jobs"}' \
-            ${{ secrets.RENDER_WEBHOOK_URL }}
-
-  send-job-alerts:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Send job alerts
-        run: |
-          curl -X POST \
-            -H "Authorization: Bearer ${{ secrets.RENDER_WEBHOOK_URL }}" \
-            -H "Content-Type: application/json" \
-            -d '{"task_type": "send_job_alerts"}' \
-            ${{ secrets.RENDER_WEBHOOK_URL }}
+          set -euo pipefail
+          url="${BACKEND_URL%/}/api/v1/tasks/run"
+          for attempt in 1 2 3; do
+            code=$(curl -sS --max-time 120 -o resp.json -w '%{http_code}' \
+              -X POST "$url" \
+              -H "Authorization: Bearer ${SCHEDULER_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "{\"task_type\":\"${TASK_TYPE}\"}" ) || code=000
+            echo "attempt ${attempt}: HTTP ${code}"
+            cat resp.json 2>/dev/null || true
+            echo
+            if [ "${code}" = "200" ]; then
+              echo "::notice::${TASK_TYPE} completed"
+              exit 0
+            fi
+            # A non-retryable rejection should fail fast instead of burning retries.
+            case "${code}" in
+              400|401|403|404|422) echo "::error::${TASK_TYPE} rejected with ${code}"; exit 1 ;;
+            esac
+            sleep $((attempt * 10))
+          done
+          echo "::error::${TASK_TYPE} failed after 3 attempts"
+          exit 1
