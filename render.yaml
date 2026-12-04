@@ -25,7 +25,7 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: SCHEDULER_TOKEN
-        generateValue: true
+        sync: false
       - key: SCHEDULER_ENABLED
         value: "false"
       - key: BACKEND_CORS_ORIGINS

@@ -10,8 +10,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from backend.app.config import settings  # noqa: E402
-from backend.app.db.base import Base  # noqa: E402
+try:
+    from backend.app.config import settings  # noqa: E402
+    from backend.app.db.base import Base  # noqa: E402
+except ModuleNotFoundError:
+    # The production Docker image copies backend/app to /app/app.
+    from app.config import settings  # type: ignore[no-redef]  # noqa: E402
+    from app.db.base import Base  # type: ignore[no-redef]  # noqa: E402
 from alembic import context  # noqa: E402
 
 # Alembic context (used by run_migrations_online / offline)
