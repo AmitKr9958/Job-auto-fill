@@ -1,8 +1,8 @@
-﻿# Production readiness report
+# Production readiness report
 
 **Date:** 2026-12-05
 **Branch:** `feature/production-hardening`
-**Commit audited:** `c09d71e`
+**Commit audited:** `dc51277`
 **Overall status:** **DO NOT RELEASE** â€” backend staging is verified, CI is
 green, but there is no verified frontend deployment for this repository and
 staging AI is misconfigured.
@@ -26,13 +26,13 @@ branch contains the current application, dashboard, migrations and tests.
 
 | Item | Status |
 |---|---|
-| Render staging | healthy; served commit `c09d71ede444...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
+| Render staging | healthy; served commit `dc512770851b...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
 | Render health | 200; `database=ok`; version endpoint reports the commit |
 | Neon | staging registration/profile/match/application writes succeeded through the deployed API |
 | Vercel | **not verified for this repo**. `jobpilot-pro.vercel.app` is a different app |
 | HTTPS | Render URL has valid TLS |
 | Frontend hosted URL | none verified for this repository |
-| GitHub Actions | full validation + blocking dependency audit **success** on `c09d71e` |
+| GitHub Actions | full validation + blocking dependency audit **success** on `dc51277` |
 
 ## C. AI
 
@@ -42,12 +42,13 @@ branch contains the current application, dashboard, migrations and tests.
 | Real chat test | passed; `PONG` in 77.5s |
 | Real cover letter | passed; 1,536 chars in 88.7s |
 | Frontend AI test | passed through the real UI against local backend |
-| Staging AI | `GET /api/v1/ai/status` returns 503: â€œendpoint not allowed by server configurationâ€ |
+| Staging AI | `GET /api/v1/ai/status` returns 200 with `configured=false` and a clear “endpoint not allowed” reason |
 | Paid provider | none enabled |
 | Fallback | deterministic template on generation routes; clearly labelled |
 
-Staging AI must be configured (hosted free key or a secured tunnel) before AI
-features can be called there. Local Ollama is not reachable from Render.
+Staging AI is explicitly reported as not configured. A hosted free key or a
+secured tunnel is required before AI features can be called there; local Ollama
+is not reachable from Render.
 
 ## D. Quality
 
@@ -63,6 +64,8 @@ features can be called there. Local Ollama is not reachable from Render.
 - `pip-audit`: no known vulnerabilities.
 - `npm audit` frontend: 0.
 - `npm audit` extension: 0 after upgrading Vite/esbuild.
+- Integration OAuth tokens are now write-only; no API response serializes
+  `access_token`, `refresh_token` or `credentials_json`.
 - Extension blocked test: screening-answer generation requires a configured
   test AI endpoint; not claimed as pass.
 - Extension skipped tests: shadow DOM and iframe traversal are not verified.
@@ -114,4 +117,5 @@ application passes real browser and AI tests, but a production release requires
 a verified frontend deployment and staging AI configuration. Once those are
 completed and the preview passes the same journey, this can move to
 â€œREADY FOR PRODUCTION APPROVALâ€ â€” not before.
+
 
