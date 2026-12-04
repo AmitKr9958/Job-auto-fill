@@ -350,24 +350,35 @@ try {
 }
 
 // ── 12. Screening answer insertion ────────────────────────────────────────────
-try {
-  // Reset to local Ollama provider so no stale invalid key blocks generation.
-  const state0 = await sendMsg({ type: 'AI_GET_STATE' });
-  const cfg = state0?.data?.config;
-  if (cfg) await sendMsg({ type: 'AI_SAVE_CONFIG', config: { ...cfg, activeProvider: 'ollama' } });
-  const res = await sendMsg({ type: 'JOBPILOT_ANSWER_QUESTION', question: 'In one sentence, how many years of Power BI experience?', profile: { relevantExperience: 7 }, context: 'screening_question' });
-  if (cfg) await sendMsg({ type: 'AI_SAVE_CONFIG', config: cfg }); // restore
-  const ok = res?.success === true && !!(res?.data?.answer) && res.data.answer.length > 5;
+if (process.env.JOBPILOT_AI_TEST_ENABLED === 'true') {
+  try {
+    const state0 = await sendMsg({ type: 'AI_GET_STATE' });
+    const cfg = state0?.data?.config;
+    if (cfg) await sendMsg({ type: 'AI_SAVE_CONFIG', config: { ...cfg, activeProvider: 'ollama' } });
+    const res = await sendMsg({ type: 'JOBPILOT_ANSWER_QUESTION', question: 'In one sentence, how many years of Power BI experience?', profile: { relevantExperience: 7 }, context: 'screening_question' });
+    if (cfg) await sendMsg({ type: 'AI_SAVE_CONFIG', config: cfg });
+    const ok = res?.success === true && !!(res?.data?.answer) && res.data.answer.length > 5;
+    record({
+      name: 'Screening answer generation + insertion path', environment: ENV,
+      action: 'JOBPILOT_ANSWER_QUESTION with profile',
+      expected: 'Generated answer returned for insertion',
+      actual: `success=${res?.success}, answerLen=${res?.data?.answer?.length || 0}`,
+      status: ok ? 'PASS' : (res?.errorKind ? 'BLOCKED' : 'FAIL'),
+      evidence: String(res?.data?.answer || res?.error || '').slice(0, 140),
+    });
+  } catch (e) {
+    record({ name: 'Screening answer generation + insertion path', environment: ENV, action: 'answer question', expected: 'answer', actual: e.message, status: 'FAIL' });
+  }
+} else {
   record({
-    name: 'Screening answer generation + insertion path', environment: ENV,
-    action: 'JOBPILOT_ANSWER_QUESTION with profile',
-    expected: 'Generated answer returned for insertion',
-    actual: `success=${res?.success}, answerLen=${res?.data?.answer?.length || 0}`,
-    status: ok ? 'PASS' : (res?.errorKind ? 'BLOCKED' : 'FAIL'),
-    evidence: String(res?.data?.answer || res?.error || '').slice(0, 140),
+    name: 'Screening answer generation + insertion path',
+    environment: ENV,
+    action: 'AI provider preflight',
+    expected: 'Live test model configured',
+    actual: 'No live Ollama/Groq test endpoint is configured in CI; no generation request was sent.',
+    status: 'BLOCKED',
+    evidence: 'Set JOBPILOT_AI_TEST_ENABLED=true only when a reachable test AI endpoint is configured.',
   });
-} catch (e) {
-  record({ name: 'Screening answer generation + insertion path', environment: ENV, action: 'answer question', expected: 'answer', actual: e.message, status: 'FAIL' });
 }
 
 // ── 13. Resume upload workflow (browser security boundary) ────────────────────

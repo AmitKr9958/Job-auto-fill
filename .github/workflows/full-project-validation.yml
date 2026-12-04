@@ -197,6 +197,7 @@ jobs:
           CHROME_CDP_URL: http://127.0.0.1:9224
           CHROME_LAUNCH_LOG: /tmp/jobpilot-chrome.log
           CHROME_E2E_REPORT: /tmp/jobpilot-chrome-e2e.json
+          JOBPILOT_AI_TEST_ENABLED: "false"
         run: node tests/playwright-functional.mjs
       - name: Upload Chrome extension acceptance evidence
         if: always()
