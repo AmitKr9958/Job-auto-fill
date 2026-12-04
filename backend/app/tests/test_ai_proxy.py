@@ -229,3 +229,70 @@ def test_proxy_returns_sanitized_upstream_failure(proxy_client, test_db, monkeyp
     )
     assert response.status_code == 502
     assert "sensitive upstream detail" not in response.text
+
+
+
+def test_hosted_provider_model_discovery_uses_bearer_key_and_allowlist(
+    proxy_client, test_db, monkeypatch
+):
+    token, _ = _register_and_token(test_db)
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"data": [
+                {"id": "openai/gpt-oss-20b"},
+                {"id": "unapproved/model"},
+            ]}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, headers=None):
+            captured.update({"url": url, "headers": headers})
+            return FakeResponse()
+
+    monkeypatch.setattr(proxy_module.settings, "AI_PROVIDER", "groq")
+    monkeypatch.setattr(proxy_module.settings, "AI_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "api.groq.com")
+    monkeypatch.setattr(proxy_module.settings, "AI_API_KEY", "test-secret-not-for-logs")
+    monkeypatch.setattr(proxy_module.settings, "AI_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setattr(proxy_module.settings, "AI_ALLOWED_MODELS", "openai/gpt-oss-20b")
+    monkeypatch.setattr(proxy_module.httpx, "AsyncClient", FakeClient)
+
+    response = proxy_client.get(
+        "/api/v1/ai/models",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "provider": "groq",
+        "models": ["openai/gpt-oss-20b"],
+    }
+    assert captured["url"] == "https://api.groq.com/openai/v1/models"
+    assert captured["headers"] == {"Authorization": "Bearer test-secret-not-for-logs"}
+
+
+def test_hosted_provider_requires_https_and_server_key(
+    proxy_client, test_db, monkeypatch
+):
+    token, _ = _register_and_token(test_db)
+    monkeypatch.setattr(proxy_module.settings, "AI_PROVIDER", "groq")
+    monkeypatch.setattr(proxy_module.settings, "AI_BASE_URL", "http://api.groq.com/openai/v1")
+    monkeypatch.setattr(proxy_module.settings, "AI_PROXY_ALLOWED_HOSTS", "api.groq.com")
+    monkeypatch.setattr(proxy_module.settings, "AI_API_KEY", "")
+    response = proxy_client.get(
+        "/api/v1/ai/models",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 503

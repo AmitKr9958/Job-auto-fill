@@ -1,7 +1,7 @@
-"""Authenticated, bounded proxy for the configured server-side Ollama endpoint.
+"""Authenticated, bounded proxy for the configured server-side AI provider.
 
-The destination is taken only from trusted backend settings. Request bodies cannot
-supply URLs, headers, or provider credentials.
+The destination and credentials come only from trusted backend settings. Request
+bodies cannot supply URLs, headers, or provider credentials.
 """
 from __future__ import annotations
 
@@ -50,8 +50,12 @@ def _validate_trusted_destination() -> None:
         if item.strip()
     }
     host = (parsed.hostname or "").lower()
+    provider = (settings.AI_PROVIDER or "ollama").strip().lower()
+    hosted_provider = provider not in {"ollama", "local"}
     if (
         parsed.scheme not in {"http", "https"}
+        or (hosted_provider and parsed.scheme != "https")
+        or (hosted_provider and not (settings.AI_API_KEY or "").strip())
         or not host
         or host not in allowed_hosts
         or parsed.username is not None
@@ -67,14 +71,23 @@ def _validate_trusted_destination() -> None:
 
 @router.get("/models")
 async def proxy_ollama_models(current: dict = Depends(get_current_user)):
-    """Return model IDs from the configured Ollama server through the same auth gate."""
+    """Return only server-allowlisted model IDs from the configured provider."""
     del current
     _validate_trusted_destination()
-    parsed = urlsplit(settings.AI_BASE_URL)
-    tags_url = f"{parsed.scheme}://{parsed.netloc}/api/tags"
+    provider = (settings.AI_PROVIDER or "ollama").strip().lower()
+    base_url = settings.AI_BASE_URL.rstrip("/")
+    headers = {}
+    api_key = (settings.AI_API_KEY or "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    if provider in {"ollama", "local"}:
+        parsed = urlsplit(settings.AI_BASE_URL)
+        discovery_url = f"{parsed.scheme}://{parsed.netloc}/api/tags"
+    else:
+        discovery_url = f"{base_url}/models"
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(tags_url)
+            response = await client.get(discovery_url, headers=headers)
             response.raise_for_status()
             body = response.json()
         allowed_models = {settings.AI_MODEL}
@@ -83,13 +96,19 @@ async def proxy_ollama_models(current: dict = Depends(get_current_user)):
             for item in settings.AI_ALLOWED_MODELS.split(",")
             if item.strip()
         )
-        models = [
-            str(item.get("name") or item.get("model"))
-            for item in (body.get("models") or [])
-            if isinstance(item, dict)
-            and (item.get("name") or item.get("model")) in allowed_models
-        ]
-        return {"models": sorted(set(models))}
+        candidates = (
+            body.get("models") or []
+            if provider in {"ollama", "local"}
+            else body.get("data") or body.get("models") or []
+        )
+        models = []
+        for item in candidates:
+            if not isinstance(item, dict):
+                continue
+            model_id = item.get("name") or item.get("model") or item.get("id")
+            if model_id and str(model_id) in allowed_models:
+                models.append(str(model_id))
+        return {"provider": settings.AI_PROVIDER, "models": sorted(set(models))}
     except Exception as exc:
         logger.warning("AI proxy: model discovery failed (%s)", type(exc).__name__)
         raise HTTPException(

@@ -80,3 +80,41 @@ def test_screening_answers_use_generated_assistant_text(monkeypatch):
         ["Describe your experience", "Which tools do you use?"],
     ))
     assert result == ["I have five years of experience.", "I use Power BI and SQL."]
+
+
+
+def test_configured_hosted_provider_uses_server_bearer_key(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return _response("Hosted response")
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, url, *, json, headers=None):
+            captured.update({"url": url, "headers": headers, "payload": json})
+            return FakeResponse()
+
+    monkeypatch.setattr(ai_service.settings, "AI_API_KEY", "test-secret-not-for-logs")
+    monkeypatch.setattr(ai_service, "_OLLAMA_BASE", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(ai_service.httpx, "AsyncClient", FakeClient)
+    result = _run(ai_service.ollama_chat(
+        [{"role": "user", "content": "Say hello"}],
+        model="openai/gpt-oss-20b",
+    ))
+    assert result["choices"][0]["message"]["content"] == "Hosted response"
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["headers"] == {"Authorization": "Bearer test-secret-not-for-logs"}
+    assert captured["payload"]["model"] == "openai/gpt-oss-20b"

@@ -1,38 +1,51 @@
-# JobPilot Pro — Render Deployment Configuration
+# JobPilot Pro — Render Blueprint
+# Free-tier prototype configuration. Render Free services may sleep and are not an
+# always-on production SLA. Never point cloud Ollama settings at localhost.
 #
-# Free-tier deployment of the FastAPI backend (Render Blueprint format).
-# Upload this file to Render to create a web service with Docker.
-#
-# Monthly cost: $0 (Render Free Web Service)
-# Services: 1 web service (Docker-based)
+# Render prompts for DATABASE_URL, AI_API_KEY, BACKEND_CORS_ORIGINS and SCHEDULER_TOKEN.
+# Configure these values in Render's secret environment settings; never commit secrets.
 
 name: jobpilot-pro
 services:
   - type: web
     name: backend-api
     runtime: docker
-    dockerfilePath: backend/Dockerfile
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
     envVars:
       - key: ENVIRONMENT
         value: production
       - key: CREATE_ALL_ON_START
         value: "false"
       - key: DATABASE_URL
-        value: <NEON_DATABASE_URL>
-      - key: REDIS_URL
-        value: <REDIS_URL>
+        sync: false
       - key: SECRET_KEY
-        value: <RANDOM_SECRET_KEY>
+        generateValue: true
+      - key: SCHEDULER_TOKEN
+        generateValue: true
+      - key: SCHEDULER_ENABLED
+        value: "false"
+      - key: BACKEND_CORS_ORIGINS
+        sync: false
       - key: AI_PROVIDER
-        value: ollama
+        value: groq
+      - key: AI_API_KEY
+        sync: false
       - key: AI_BASE_URL
-        value: http://127.0.0.1:11434/v1
+        value: https://api.groq.com/openai/v1
       - key: AI_MODEL
-        value: gemma4:12b
+        value: openai/gpt-oss-20b
+      - key: AI_ALLOWED_MODELS
+        value: openai/gpt-oss-20b
+      - key: AI_PROXY_ALLOWED_HOSTS
+        value: api.groq.com
+      - key: AI_TIMEOUT_SECONDS
+        value: "90"
       - key: AI_FALLBACK_MODE
         value: template
-      - key: BACKEND_CORS_ORIGINS
-        value: https://jobpilot.vercel.app,http://localhost:3000,http://localhost:5173
       - key: MAX_JOB_AGE_DAYS
         value: "7"
       - key: HIGH_RELEVANCE_THRESHOLD

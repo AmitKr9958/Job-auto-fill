@@ -52,6 +52,9 @@ class Settings(BaseSettings):
 
     # AI provider (Ollama / OpenAI-compatible; optional)
     AI_PROVIDER: Annotated[str, Field(default="ollama")] = "ollama"
+    # Optional server-side credential for hosted OpenAI-compatible providers.
+    # It is never returned to the browser or written to logs.
+    AI_API_KEY: Annotated[str, Field(default="")] = ""
     AI_BASE_URL: Annotated[str, Field(default="http://127.0.0.1:11434/v1")] = "http://127.0.0.1:11434/v1"
     AI_MODEL: Annotated[str, Field(default="gemma4:12b")] = "gemma4:12b"
     AI_TIMEOUT_SECONDS: Annotated[int, Field(default=90)] = 90
