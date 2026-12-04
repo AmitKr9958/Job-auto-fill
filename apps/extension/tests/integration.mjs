@@ -81,11 +81,11 @@ try {
 
     // ── ATS fixtures ────────────────────────────────────────────────────────
     const profile = {
-      fullName: "Amit Kumar", email: "amit.kr9958@gmail.com", phone: "+91 9958622764",
-      location: "Delhi NCR", currentDesignation: "Senior Power BI Developer",
-      currentCompany: "Current Employer", totalExperience: 11, relevantExperience: 7,
-      education: "B.Tech", linkedInUrl: "https://linkedin.com/in/amit", noticePeriod: "30 days",
-      expectedSalary: "2500000", workAuthorization: "Yes", coverLetter: "Experienced Power BI developer."
+      fullName: "Taylor Example", email: "taylor@example.test", phone: "+1 202 555 0147",
+      location: "Sample City", currentDesignation: "Senior Power BI Developer",
+      currentCompany: "Example Analytics", totalExperience: 7, relevantExperience: 7,
+      education: "B.Sc. Statistics", linkedInUrl: "https://example.test/profile", noticePeriod: "30 days",
+      expectedSalary: "2500000", workAuthorization: "Yes", coverLetter: "Synthetic test cover letter."
     };
 
     for (const file of ["greenhouse.html", "lever.html", "workday.html", "generic.html"]) {

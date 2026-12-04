@@ -1,39 +1,38 @@
+"""Synthetic resume-parser smoke probe (no personal data)."""
+
+import os
 import sys
-sys.path.insert(0, '/c/Users/amitk/work/Job-auto-fill/backend')
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
 from backend.app.services.resume import parse_resume
-import tempfile
-import os
 
-# Create a sample resume file
-content = """Amit Kumar
-amit.kr9958@gmail.com
-+91 9958622764
-Power BI Lead | Data Visualization | Dashboard Engineering
+CONTENT = """Taylor Example
+taylor@example.test
++1 202 555 0147
+BI Analyst | Data Visualization
 
-Professional Summary:
-Results-driven Power BI professional with 8+ years of experience in data visualization,
-dashboard engineering, and data modeling. Expert in Power BI, DAX, SQL, and datawarehousing.
+SUMMARY
+Synthetic candidate with four years of analytics experience.
 
-Experience
-Test Corp - Power BI Developer
-2018-06 - Present
-- Designed Power BI dashboards for 5 departments
-- Built 20+ interactive dashboards used by 500+ users
+EXPERIENCE
+Example Analytics - BI Analyst
+2022-06 - Present
 
-Education
-Delhi University - B.Sc Computer Science
-2014-2017
+EDUCATION
+Example University - B.Sc Statistics
+2018-2021
 """
 
-with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
-    f.write(content)
-    path = f.name
+with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as handle:
+    handle.write(CONTENT)
+    path = handle.name
 
 try:
-    result = parse_resume(path, 'txt')
-    print('=== Parse result ===')
-    for k, v in result.items():
-        print(f'{k}: {v[:150] if v else v}')
+    result = parse_resume(path, "txt")
+    print("=== Parse result ===")
+    for key, value in result.items():
+        print(f"{key}: {str(value)[:150]}")
 finally:
     os.unlink(path)
