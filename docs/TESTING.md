@@ -14,6 +14,11 @@ cd backend
 
 Result: **107 passed, 4 skipped, 0 failed** in 70s.
 
+CI-equivalent run (Python 3.12 + PostgreSQL 16 + opt-in Postgres tests):
+**118 passed, 3 skipped, 0 failed**. GitHub Actions run
+`47428424220` on commit `fdfc3b3` is green for backend, frontend, extension,
+migration smoke and the blocking dependency audit.
+
 Skips are explicit:
 
 - `test_postgres_integration.py` — requires `RUN_POSTGRES_TESTS=1` and a

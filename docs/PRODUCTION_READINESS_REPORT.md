@@ -2,11 +2,10 @@
 
 **Date:** 2026-12-05
 **Branch:** `feature/production-hardening`
-**Commit audited:** `574c4cf` (staging backend verified at `2305fac` before this
-commit; redeploy verification pending)
-**Overall status:** **DO NOT RELEASE** — backend staging is verified, but there
-is no verified frontend deployment for this repository and staging AI is
-misconfigured.
+**Commit audited:** `fdfc3b3`
+**Overall status:** **DO NOT RELEASE** — backend staging is verified, CI is
+green, but there is no verified frontend deployment for this repository and
+staging AI is misconfigured.
 
 ## A. Repository
 
@@ -27,12 +26,13 @@ branch contains the current application, dashboard, migrations and tests.
 
 | Item | Status |
 |---|---|
-| Render staging | healthy; served commit `2305fac32e598a...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
+| Render staging | healthy; served commit `fdfc3b337ce7...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
 | Render health | 200; `database=ok`; version endpoint reports the commit |
 | Neon | staging registration/profile/match/application writes succeeded through the deployed API |
 | Vercel | **not verified for this repo**. `jobpilot-pro.vercel.app` is a different app |
 | HTTPS | Render URL has valid TLS |
 | Frontend hosted URL | none verified for this repository |
+| GitHub Actions | full validation + blocking dependency audit **success** on `fdfc3b3` |
 
 ## C. AI
 
