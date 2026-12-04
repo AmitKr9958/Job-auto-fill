@@ -263,7 +263,22 @@ class TestPostgresProtectedEndpoints:
             resp = getattr(client, method)(path, headers={"Authorization": "Bearer missing"})
             assert resp.status_code == 401, resp.text
 
-        # --- Each user creates their own job ---
+        # Normal users cannot write to the shared job registry.
+        denied = client.post(
+            "/api/v1/jobs", headers={"Authorization": f"Bearer {a_tok}"},
+            json={"title": "Denied Job", "url": "https://example.com/denied", "source": "indeed"},
+        )
+        assert denied.status_code == 403, denied.text
+
+        # Promote A to admin for the platform-wide write.
+        db = TestSessionLocal()
+        try:
+            admin = db.query(models.User).filter(models.User.id == a_id).first()
+            admin.role = "admin"
+            db.commit()
+        finally:
+            db.close()
+
         job_a = client.post(
             "/api/v1/jobs", headers={"Authorization": f"Bearer {a_tok}"},
             json={"title": "A's Job", "url": "https://example.com/a", "source": "indeed"},
@@ -275,8 +290,7 @@ class TestPostgresProtectedEndpoints:
             "/api/v1/jobs", headers={"Authorization": f"Bearer {b_tok}"},
             json={"title": "B's Job", "url": "https://example.com/b", "source": "linkedin"},
         )
-        assert job_b.status_code == 201, job_b.text
-        job_b_id = job_b.json()["id"]
+        assert job_b.status_code == 403, job_b.text
 
         # Public get_job exposes only public fields (no user_id / ownership).
         resp = client.get(f"/api/v1/jobs/{job_a_id}", headers={"Authorization": f"Bearer {a_tok}"})
@@ -300,13 +314,13 @@ class TestPostgresProtectedEndpoints:
         from backend.app import models as pg_models
         db = TestSessionLocal()
         try:
-            db.add(pg_models.SavedJob(user_id=b_id, job_id=job_b_id))
+            db.add(pg_models.SavedJob(user_id=b_id, job_id=job_a_id))
             db.commit()
             user_b_saved = db.query(pg_models.SavedJob).filter(pg_models.SavedJob.user_id == b_id).all()
             user_a_saved = db.query(pg_models.SavedJob).filter(pg_models.SavedJob.user_id == a_id).all()
             assert len(user_b_saved) == 1, "User B should have 1 saved job"
             assert len(user_a_saved) == 0, "User A should have 0 saved jobs (isolation)"
-            assert user_b_saved[0].job_id == job_b_id
+            assert user_b_saved[0].job_id == job_a_id
         finally:
             db.close()
 

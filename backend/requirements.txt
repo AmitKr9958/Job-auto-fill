@@ -1,7 +1,12 @@
-fastapi>=0.115,<1.0
+fastapi>=0.115,<0.166
+# FastAPI 0.165's optional native telemetry is incompatible with
+# opentelemetry-api 1.46's changed get_logger() signature.  Pin below it until
+# upstream supports the new API; this is a test/production import-time crash.
+opentelemetry-api>=1.39,<1.46
 uvicorn[standard]>=0.30
 sqlalchemy[asyncio]>=2.0
 asyncpg>=0.29
+aiosqlite>=0.20
 alembic>=1.14
 pydantic>=2.8
 email-validator>=2.0
