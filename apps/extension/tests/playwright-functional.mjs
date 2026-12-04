@@ -69,7 +69,7 @@ if (!EXT_ID) {
   await browser.close();
   process.exit(2);
 }
-const ENV = 'Google Chrome Stable / MV3 extension / CDP-attached Playwright / fixture server :8765';const ENV = 'Google Chrome Stable / MV3 extension / CDP-attached Playwright / fixture server :8765';
+const ENV = 'Google Chrome Stable / MV3 extension / CDP-attached Playwright / fixture server :8765';
 
 async function openExtPage(path = 'popup.html') {
   const p = await ctx.newPage();
