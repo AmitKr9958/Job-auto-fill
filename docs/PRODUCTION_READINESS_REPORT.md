@@ -1,9 +1,9 @@
-# Production readiness report
+﻿# Production readiness report
 
 **Date:** 2026-12-05
 **Branch:** `feature/production-hardening`
-**Commit audited:** `fdfc3b3`
-**Overall status:** **DO NOT RELEASE** — backend staging is verified, CI is
+**Commit audited:** `c09d71e`
+**Overall status:** **DO NOT RELEASE** â€” backend staging is verified, CI is
 green, but there is no verified frontend deployment for this repository and
 staging AI is misconfigured.
 
@@ -26,13 +26,13 @@ branch contains the current application, dashboard, migrations and tests.
 
 | Item | Status |
 |---|---|
-| Render staging | healthy; served commit `fdfc3b337ce7...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
+| Render staging | healthy; served commit `c09d71ede444...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
 | Render health | 200; `database=ok`; version endpoint reports the commit |
 | Neon | staging registration/profile/match/application writes succeeded through the deployed API |
 | Vercel | **not verified for this repo**. `jobpilot-pro.vercel.app` is a different app |
 | HTTPS | Render URL has valid TLS |
 | Frontend hosted URL | none verified for this repository |
-| GitHub Actions | full validation + blocking dependency audit **success** on `fdfc3b3` |
+| GitHub Actions | full validation + blocking dependency audit **success** on `c09d71e` |
 
 ## C. AI
 
@@ -42,7 +42,7 @@ branch contains the current application, dashboard, migrations and tests.
 | Real chat test | passed; `PONG` in 77.5s |
 | Real cover letter | passed; 1,536 chars in 88.7s |
 | Frontend AI test | passed through the real UI against local backend |
-| Staging AI | `GET /api/v1/ai/status` returns 503: “endpoint not allowed by server configuration” |
+| Staging AI | `GET /api/v1/ai/status` returns 503: â€œendpoint not allowed by server configurationâ€ |
 | Paid provider | none enabled |
 | Fallback | deterministic template on generation routes; clearly labelled |
 
@@ -113,4 +113,5 @@ features can be called there. Local Ollama is not reachable from Render.
 application passes real browser and AI tests, but a production release requires
 a verified frontend deployment and staging AI configuration. Once those are
 completed and the preview passes the same journey, this can move to
-“READY FOR PRODUCTION APPROVAL” — not before.
+â€œREADY FOR PRODUCTION APPROVALâ€ â€” not before.
+
