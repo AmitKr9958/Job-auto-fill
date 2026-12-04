@@ -11,7 +11,10 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY --from=builder /install /usr/local
+# Keep both import roots available: runtime entrypoint uses app.*, while
+# existing backend modules and Alembic use backend.app.* imports.
 COPY backend/app /app/app
+COPY backend/app /app/backend/app
 COPY backend/alembic.ini /app/alembic.ini
 COPY backend/requirements.txt /app/requirements.txt
 RUN ln -sf /usr/local/bin/uvicorn /usr/local/bin/uvicorn-entrypoint \
