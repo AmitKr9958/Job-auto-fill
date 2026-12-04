@@ -356,3 +356,10 @@ class TestJWTSecurity:
             assert a_job_db is not None
         finally:
             db.close()
+
+
+
+def test_refresh_endpoint_fails_closed_until_revocable_refresh_tokens_exist(client):
+    response = client.post("/api/v1/auth/refresh", json={"refresh_token": "not-a-token"})
+    assert response.status_code == 501
+    assert "authenticate again" in response.json()["detail"].lower()
