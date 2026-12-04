@@ -170,7 +170,7 @@ class TestJWTSecurity:
             "type": "access",
             "exp": now + datetime.timedelta(minutes=30),
         }
-        token = test_jwt.encode(payload, "wrong-secret", algorithm="HS256")
+        token = test_jwt.encode(payload, "wrong-secret-key-for-negative-jwt-test-32-bytes", algorithm="HS256")
         resp = client.get(
             "/api/v1/users/me",
             headers={"Authorization": f"Bearer {token}"},

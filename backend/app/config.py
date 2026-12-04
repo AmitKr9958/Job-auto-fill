@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     REDIS_URL: Annotated[str, Field(default="redis://localhost:6379/0")] = "redis://localhost:6379/0"
 
     # Secrets & auth
-    SECRET_KEY: Annotated[str, Field(default="change-me-in-production")] = "change-me-in-production"
+    SECRET_KEY: Annotated[str, Field(default="jobpilot-local-dev-secret-change-before-deploying-32plus", min_length=32)] = "jobpilot-local-dev-secret-change-before-deploying-32plus"
     ALGORITHM: Annotated[str, Field(default="HS256")] = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: Annotated[int, Field(default=30)] = 30
 

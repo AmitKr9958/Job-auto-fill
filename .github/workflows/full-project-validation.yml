@@ -26,7 +26,7 @@ jobs:
         working-directory: backend
     env:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/jobpilot_ci
-      SECRET_KEY: ci-only-not-a-production-secret
+      SECRET_KEY: ci-only-not-a-production-secret-please-never-use-in-prod
       ENVIRONMENT: test
       CREATE_ALL_ON_START: "false"
     services:
@@ -75,7 +75,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/jobpilot_ci
-      SECRET_KEY: ci-only-not-a-production-secret
+      SECRET_KEY: ci-only-not-a-production-secret-please-never-use-in-prod
       ENVIRONMENT: test
       CREATE_ALL_ON_START: "false"
     steps:
@@ -96,7 +96,7 @@ jobs:
           set -euo pipefail
           docker run -d --name jobpilot-backend --network host \
             -e DATABASE_URL="postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/jobpilot_ci" \
-            -e SECRET_KEY="ci-only-not-a-production-secret" \
+            -e SECRET_KEY="ci-only-not-a-production-secret-please-never-use-in-prod" \
             -e ENVIRONMENT="test" \
             -e CREATE_ALL_ON_START="false" \
             -e BACKEND_CORS_ORIGINS='["http://localhost:3000"]' \
