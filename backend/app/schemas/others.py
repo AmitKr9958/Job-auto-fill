@@ -1,6 +1,6 @@
 """Screening, interview, automation, notification, subscription, integration, audit, ai-usage, search-history schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 
 from typing import Any, Dict, List, Optional
@@ -164,16 +164,23 @@ class SubscriptionRead(BaseModel):
 
 
 class UserIntegrationRead(BaseModel):
+    """Public integration metadata. Credentials are write-only."""
+
     id: int
     user_id: int
     platform: str
     is_active: bool = True
-    access_token: Optional[str] = None
-    refresh_token: Optional[str] = None
+    expires_at: Optional[date] = None
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class UserIntegrationPublic(UserIntegrationRead):
+    """Alias used by the API so credential fields can never be serialized."""
+
+    pass
 
 
 
@@ -266,7 +273,7 @@ class SubscriptionUpdate(BaseModel):
 class UserIntegrationCreate(BaseModel):
     access_token: Optional[str] = None
     refresh_token: Optional[str] = None
-    expires_at: Optional[str] = None
+    expires_at: Optional[date] = None
     is_active: bool = True
 
 

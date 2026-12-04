@@ -82,6 +82,11 @@ critical/high advisories are no longer present. Python migrated from
    enabling it. No paid provider is configured.
 7. **Database backups** depend on the Neon plan. A restore drill must be done
    before production promotion.
+8. **Integration credentials are write-only at the API but stored as plaintext
+   columns** (`user_integrations.access_token` / `refresh_token`). They are no
+   longer serialized to any response, but database-level encryption or a
+   dedicated secret store is still required before production use of third-party
+   integrations.
 
 ## Release gates
 

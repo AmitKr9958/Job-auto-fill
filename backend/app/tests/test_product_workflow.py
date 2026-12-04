@@ -166,6 +166,27 @@ def test_profile_skill_resume_and_application_journey(workflow_client, test_db):
     assert other_list.status_code == 200
     assert other_list.json()["total"] == 1
 
+    # Stored OAuth credentials are write-only and must never be serialized.
+    integration = client.put(
+        "/api/v1/integrations/linkedin",
+        headers=headers,
+        json={
+            "access_token": "synthetic-access-value",
+            "refresh_token": "synthetic-refresh-value",
+            "expires_at": "2026-12-31",
+        },
+    )
+    assert integration.status_code == 200, integration.text
+    integration_body = integration.json()
+    assert "access_token" not in integration_body
+    assert "refresh_token" not in integration_body
+    assert "credentials_json" not in integration_body
+    assert "synthetic-access-value" not in integration.text
+    fetched = client.get("/api/v1/integrations/linkedin", headers=headers)
+    assert fetched.status_code == 200
+    assert "synthetic-access-value" not in fetched.text
+    assert "synthetic-refresh-value" not in fetched.text
+
 
 @pytest.mark.asyncio
 async def test_live_source_import_is_persisted_with_attribution(client, test_db, monkeypatch):

@@ -24,7 +24,7 @@ def list_companies(page: int = 1, page_size: int = 20, current: dict = Depends(d
 
 
 @router.post("", response_model=schemas.CompanyRead, status_code=status.HTTP_201_CREATED)
-def create_company(payload: schemas.CompanyCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
+def create_company(payload: schemas.CompanyCreate, current: dict = Depends(dependency.require_admin), db: Session = Depends(get_db)):
     c = services.company_upsert(db, payload.name, payload)
     db.commit()
     return c

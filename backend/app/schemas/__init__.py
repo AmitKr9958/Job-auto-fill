@@ -16,7 +16,7 @@ from .others import (
     ScreeningAnswerCreate, ScreeningAnswerRead, ScreeningQuestionRead,
     ResumeOptimizeIn, ResumeOptimizeOut, CoverLetterGenerateIn, ScreeningAnswersGenerateIn,
     SubscriptionCreate, SubscriptionRead, SubscriptionUpdate, UserIntegrationCreate,
-    UserIntegrationRead,
+    UserIntegrationPublic, UserIntegrationRead,
 )
 from .preferences import PreferencesRead, PreferencesUpdate
 from .profile import UserProfileCreate, UserProfileRead, UserProfileUpdate
@@ -62,7 +62,7 @@ __all__ = [
     # subscriptions
     "SubscriptionRead", "SubscriptionCreate", "SubscriptionUpdate",
     # integrations
-    "UserIntegrationRead", "UserIntegrationCreate",
+    "UserIntegrationRead", "UserIntegrationPublic", "UserIntegrationCreate",
     # skills
     "SkillCreate", "SkillRead", "SkillUpdate",
     "CertificationCreate", "CertificationRead",

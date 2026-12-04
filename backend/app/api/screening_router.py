@@ -20,7 +20,7 @@ from ..db.session import get_db
 
 
 @router.get("/{job_id}", response_model=List[schemas.ScreeningQuestionRead])
-def list_screening_questions(job_id: int, db: Session = Depends(get_db)):
+def list_screening_questions(job_id: int, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
     return services.screening_q_get_by_job(db, job_id)
 
 
