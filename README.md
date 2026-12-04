@@ -1,102 +1,167 @@
-# AI JobPilot Pro
+# JobPilot Pro
 
-A production-grade, AI-powered job search, resume‑optimization and application‑automation platform.
+A local-first job-search desk: live public job discovery, explainable matching,
+resume parsing and AI tailoring, application tracking, and a Chrome MV3
+extension. **Nothing is submitted automatically.**
 
-> **Audience / safety.** Built by and for a Power BI / BI professional. **Auto‑apply is OFF by default — the agent pauses on CAPTCHA, auth walls and “fundamentals you must confirm” and always routes submissions through human review.** Deployment is AES‑256‑encrypted at rest, role‑based access with short‑lived tokens, and an audit trail on every write.
+## Verified capabilities
 
-## What it is
+The following were exercised in Chrome against a running backend and a real
+local Ollama model (`qwen2.5:3b`) during the 2026-12-05 acceptance run:
 
-| Layer | Technology |
-|---|---|
-| Chrome Extension | Manifest V3 · React · TypeScript · Vite · Tailwind CSS |
-| Web Dashboard | Next.js · React · TypeScript · Tailwind · shadcn/ui · Recharts |
-| Backend API | Python · FastAPI · Pydantic · SQLAlchemy · PostgreSQL · Redis + a job queue |
-| Database | PostgreSQL — 33 tables, migrations, row‑level access, soft delete |
-| AI | Ollama (OpenAI‑compatible) for match scoring, resume rewrite, cover letters |
-| Infra | docker‑compose (Postgres + Redis + backend), GitHub Actions CI, Alembic migrations |
+- Registration, login, logout, session expiry handling and per-user isolation.
+- Profile, skills and work-experience editing.
+- TXT/PDF/DOCX validation, persistent upload, parsing and download.
+- Live job discovery from Arbeitnow and Remotive (50 real records in the run).
+- Deterministic, explainable job matching per `(user, job)`.
+- AI cover-letter generation and AI resume-tailoring endpoints backed by real
+  local inference.
+- Application tracking with duplicate prevention, status changes and an
+  explicit human-confirmation gate before a submission is recorded.
+- Dashboard metrics calculated only from the authenticated user's database
+  records.
+- Chrome MV3 extension build and a 14-test functional Chrome suite covering
+  field detection, autofill, dynamic fields, workflow confirmation, settings
+  persistence and safe cancellation.
 
-## Core workflow
+See [docs/TESTING.md](docs/TESTING.md) and
+[docs/PRODUCTION_READINESS_REPORT.md](docs/PRODUCTION_READINESS_REPORT.md) for
+evidence and remaining gaps.
 
-1. **Onboard** — upload/profile a master resume (PDF · DOCX · TXT) and job preferences.
-2. **Discover** — multi‑source job search (Naukri, LinkedIn, Indeed, Foundit, Glassdoor, Wellfound, Instahyre, Cutshort, company career portals, Greenhouse / Lever / Workday / SmartRecruiters / Ashby).
-3. **Score** — explainable 0–100 match (skills 25%, experience 20%, responsibilities 15%, designation 10%, industry 10%, location 5%, compensation 10%, growth 5%), user‑customisable.
-4. **Shortlist** — score ≥ 0.40, age < configured days.
-5. **Tailor** — generate job‑specific, ATS‑optimised resumes + cover letters (original vs. revised side‑by‑side, keyword coverage, edit/approve).
-6. **Track & apply** — browser automation fills forms; pauses on CAPTCHA/auth/fundamentals; human reviews; submission saved to the central DB; history tracked.
+## Architecture
 
-## Repository layout
-
-```bash
-jobpilot-pro/
-├── backend/          FastAPI app (config, db, models, schemas, api, services, alembic, tests)
-├── frontend/         Next.js dashboard (src/app, components, lib, hooks, styles)
-├── extension/        Chrome MV3 extension (background, content, popup, side_panel)
-├── infra/            docker-compose.yml, CI workflows
-└── docs/             architecture, API contract, DPIA, deployment guide
+```
+Chrome / Next.js dashboard
+        │ HTTPS + JWT
+        ▼
+FastAPI backend (Render)
+        │ SQLAlchemy / Alembic
+        ▼
+Neon PostgreSQL
+        │
+        └── OpenAI-compatible provider (local Ollama by default)
 ```
 
-## Deployment Documentation
+- `backend/` — FastAPI, SQLAlchemy, Alembic, 100+ tests.
+- `frontend/` — Next.js 16 App Router dashboard (login, overview, jobs,
+  resume studio, applications, AI settings).
+- `apps/extension/` — Chrome Manifest V3 extension (TypeScript + esbuild).
+- `docs/` — architecture, security, testing, deployment and rollback notes.
 
-> **New free-tier deployment documentation (2026-12-01):**
+## Quick start
 
-```bash
-jobpilot-pro/
-├── docs/             architecture, API contract, DPIA, deployment guide
-├── FREE_TIER_PROVIDER_COMPARISON.md  # provider comparison (Vercel/Render/Neon/cloudflare)
-├── DEPLOYMENT_ARCHITECTURE.md        # free-tier architecture & data flow
-├── FREE_DEPLOYMENT_GUIDE.md          # step-by-step deployment guide
-├── PRODUCTION_ENVIRONMENT_VARIABLES.md  # complete env var reference
-├── DATABASE_MIGRATION_AND_RECOVERY.md  # migration & recovery procedures
-├── SCHEDULER_DEPLOYMENT_GUIDE.md     # GitHub Actions scheduler configuration
-├── AI_AND_OLLAMA_DEPLOYMENT_GUIDE.md     # AI deployment models (local vs cloud)
-├── DEPLOYED_E2E_TEST_REPORT.md       # end-to-end test results
-├── PRODUCTION_SECURITY_REPORT.md     # security audit results
-├── FREE_TIER_COST_AND_LIMITS.md      # cost & limits
-├── ROLLBACK_AND_RECOVERY_GUIDE.md    # rollback & recovery
-└── FINAL_DEPLOYMENT_STATUS.md        # final acceptance report
-```
+### 1. Backend
 
-## Quick start (local)
-
-```bash
-# 1. Backend
+```powershell
 cd backend
-python -m venv .venv && source .venv/bin/activate   # or .venv\Scripts\activate on Windows
-pip install -r requirements.txt
-cp .env.example .env   # fill DATABASE_URL / REDIS_URL / SECRET_KEY
-
-# 2. Databases
-# - PostgreSQL (see infra/docker-compose.yml for a ready cluster) OR run local sqlite:
-#   settings.DATABASE_URL=sqlite+aiosqlite:///./dev.db
-# - Redis (for the job queue / cache)
-
-# 3. Run
-uvicorn app.main:app --reload --port 8000
-
-# 4. Frontend (separate terminal)
-cd ../frontend
-npm install && npm run dev
-
-# 5. Extension (separate terminal)
-cd ../extension
-npm install && npm run build
-# Load `extension/dist` as an unpacked extension in Chrome.
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
+copy .env.example .env
+# Edit .env: set DATABASE_URL, a 32+ character SECRET_KEY, and ENVIRONMENT
+.\.venv\Scripts\python.exe -m alembic -c alembic.ini upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-## Security & compliance
+Health: <http://127.0.0.1:8000/api/v1/health>
 
-- Passwords: **bcrypt** (cost 12). Auth: **JWT (HS256)**, short‑lived access + rotating refresh.
-- AES‑256‑GCM encryption at rest for PII / resume artefacts + DB-level row‑level access.
-- **DPIA** and **ISO 27001** mappings documented in `docs/`. Builds are auditable via `audit_logs` (every create/update/delete is logged).
-- No PII is ever “invented” — the AI only re‑wording and keyword injection; it is instructed never to fabricate experience, qualifications, salary history, or dates.
+### 2. Frontend
 
-## Billing model
+```powershell
+cd frontend
+npm ci
+$env:NEXT_PUBLIC_API_URL="http://127.0.0.1:8000"
+npm run dev
+```
 
-SaaS‑style usage: subscribe to tiers (Freelance / Professional / Enterprise), track AI tokens + applications in `subscriptions`, `ai_usage_logs` and `notifications`. No hard limit on locally‑run Ollama; cloud provider tokens are metered.
+Open <http://localhost:3000>, create an account, then upload a resume or add
+profile details.
+
+### 3. Chrome extension
+
+```powershell
+cd apps/extension
+npm ci
+npm run build
+```
+
+Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and
+select `apps/extension/dist`. Configure the backend URL in the extension
+settings. The extension pauses before final submission and never bypasses
+CAPTCHA or authentication.
+
+### 4. Local AI
+
+```powershell
+ollama pull qwen2.5:3b
+ollama serve
+```
+
+The backend defaults to `http://127.0.0.1:11434/v1` and `qwen2.5:3b`. A cold
+model can take several minutes to load on a 2-core CPU; warm requests are much
+faster. See [docs/LOCAL_OLLAMA_SETUP.md](docs/LOCAL_OLLAMA_SETUP.md).
+
+## Security and privacy
+
+- JWT access tokens (HS256, 32+ character secret), bcrypt password hashes,
+  login throttling, explicit CORS origins and security headers.
+- User-scoped reads and writes; cross-account application access returns 404.
+- Resume files are stored under a per-user artifacts directory and validated by
+  extension and magic bytes; the 10 MB limit is enforced.
+- AI prompts stay local with Ollama by default. Hosted providers are opt-in,
+  server-side only, and never selected automatically.
+- AI usage logs do not store prompt/response content unless
+  `AI_LOG_CONTENT=true` is explicitly configured.
+- No secrets, `.env` files or personal documents are committed.
 
 ## Tests
 
-```bash
+```powershell
 cd backend
-pytest -q          # unit + integration (sqlite in‑memory for isolation; Postgres via env var)
+.\.venv\Scripts\python.exe -m pytest app/tests -q
+
+cd ..\frontend
+npm run build
+
+cd ..\apps\extension
+npm run build
 ```
+
+PostgreSQL integration tests are opt-in:
+
+```powershell
+$env:RUN_POSTGRES_TESTS="1"
+.\.venv\Scripts\python.exe -m pytest app/tests/test_postgres_integration.py -q
+```
+
+Real Ollama tests are opt-in:
+
+```powershell
+$env:RUN_AI_LIVE="1"
+.\.venv\Scripts\python.exe -m pytest app/tests/test_ai_live.py -q -s
+```
+
+## Deployment status
+
+- Backend staging: <https://jobpilot-pro-api-staging.onrender.com/api/v1/health>
+  (verified reachable; deployment revision is checked after each push).
+- Frontend: a Vercel project for **this** repository is not yet verified. The
+  existing `jobpilot-pro.vercel.app` site is a different application and must
+  not be presented as this build.
+- Production promotion requires explicit owner approval and a database backup.
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Installation](docs/INSTALLATION.md)
+- [Local Ollama](docs/LOCAL_OLLAMA_SETUP.md)
+- [AI provider configuration](docs/AI_PROVIDER_CONFIGURATION.md)
+- [API reference](docs/API_REFERENCE.md)
+- [Security](docs/SECURITY.md)
+- [Testing](docs/TESTING.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [Rollback](docs/ROLLBACK.md)
+- [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [MCP integrations](docs/MCP_INTEGRATIONS.md)
+- [Production readiness report](docs/PRODUCTION_READINESS_REPORT.md)
