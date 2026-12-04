@@ -25,10 +25,24 @@ jobs:
       run:
         working-directory: backend
     env:
-      DATABASE_URL: sqlite+aiosqlite:///./ci.db
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/jobpilot_ci
       SECRET_KEY: ci-only-not-a-production-secret
       ENVIRONMENT: test
       CREATE_ALL_ON_START: "false"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: jobpilot_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d jobpilot_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
