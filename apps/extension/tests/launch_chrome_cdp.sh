@@ -16,16 +16,14 @@ if [[ ! -f "$EXT_DIR/manifest.json" ]]; then
   exit 1
 fi
 mkdir -p "$PROFILE"
-if command -v Xvfb >/dev/null 2>&1; then
-  Xvfb :99 -screen 0 1280x900x24 >/tmp/jobpilot-xvfb.log 2>&1 &
-  echo $! >/tmp/jobpilot-xvfb.pid
-  export DISPLAY=:99
-fi
+# Chrome for Testing supports Manifest V3 extensions in new headless mode.
+# This is more reliable than depending on Xvfb on the runner.
 "$CHROME_BIN" \
-  --no-sandbox --disable-dev-shm-usage --disable-gpu \
+  --headless=new --no-sandbox --disable-dev-shm-usage --disable-gpu \
   --remote-debugging-port=9224 --remote-allow-origins=* \
   --user-data-dir="$PROFILE" \
   --load-extension="$EXT_DIR" \
+  --disable-extensions-except="$EXT_DIR" \
   --no-first-run --no-default-browser-check --enable-logging=stderr --v=0 \
   "$FIXTURE_URL" >"$LOG" 2>&1 &
 echo $! >/tmp/jobpilot-chrome.pid
