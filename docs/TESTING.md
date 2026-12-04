@@ -150,6 +150,26 @@ schema was inspected:
 
 A full registration and booking workflow passed against that migrated database.
 
+## Staging verification (real Render + Neon)
+
+- `GET /api/v1/health` → 200, `database=ok`.
+- `GET /api/v1/version` → deployed commit matches the pushed commit.
+- Synthetic registration and profile update succeeded.
+- Live job discovery imported 10 records (Arbeitnow).
+- Match returned 63%.
+- Two separate synthetic users matched and tracked the **same** job:
+  - application create: 201 and 201
+  - each user's application list: 1
+- `PUT/GET /api/v1/integrations/linkedin` with synthetic OAuth values returned
+  200 and **did not** contain the access or refresh token values.
+- `GET /api/v1/ai/status` → 200 with `configured=false` and an explicit reason.
+
+## Frontend security headers
+
+Built frontend served with CSP, HSTS, `nosniff`, `DENY`, Referrer-Policy and
+Permissions-Policy. A Chrome smoke test opened `/login`, navigated to `/signup`,
+and reported **zero console/page errors**.
+
 ## Not tested / blocked
 
 - Vercel deployment of this repository: no project/token verified.

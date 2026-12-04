@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-05
 **Branch:** `feature/production-hardening`
-**Commit audited:** `dc51277`
-**Overall status:** **DO NOT RELEASE** â€” backend staging is verified, CI is
+**Commit audited:** `1101fea`
+**Overall status:** **DO NOT RELEASE** Ã¢â‚¬â€ backend staging is verified, CI is
 green, but there is no verified frontend deployment for this repository and
 staging AI is misconfigured.
 
@@ -26,13 +26,14 @@ branch contains the current application, dashboard, migrations and tests.
 
 | Item | Status |
 |---|---|
-| Render staging | healthy; served commit `dc512770851b...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
+| Render staging | healthy; served commit `1101fea53164...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
 | Render health | 200; `database=ok`; version endpoint reports the commit |
 | Neon | staging registration/profile/match/application writes succeeded through the deployed API |
 | Vercel | **not verified for this repo**. `jobpilot-pro.vercel.app` is a different app |
 | HTTPS | Render URL has valid TLS |
 | Frontend hosted URL | none verified for this repository |
-| GitHub Actions | full validation + blocking dependency audit **success** on `dc51277` |
+| GitHub Actions | full validation + blocking dependency audit **success** on `1101fea` |
+| Staging acceptance | two synthetic users matched and tracked the same job independently (201/201); integration token values absent from responses; AI status 200 `configured=false` |
 
 ## C. AI
 
@@ -42,7 +43,7 @@ branch contains the current application, dashboard, migrations and tests.
 | Real chat test | passed; `PONG` in 77.5s |
 | Real cover letter | passed; 1,536 chars in 88.7s |
 | Frontend AI test | passed through the real UI against local backend |
-| Staging AI | `GET /api/v1/ai/status` returns 200 with `configured=false` and a clear “endpoint not allowed” reason |
+| Staging AI | `GET /api/v1/ai/status` returns 200 with `configured=false` and a clear â€œendpoint not allowedâ€ reason |
 | Paid provider | none enabled |
 | Fallback | deterministic template on generation routes; clearly labelled |
 
@@ -116,6 +117,7 @@ is not reachable from Render.
 application passes real browser and AI tests, but a production release requires
 a verified frontend deployment and staging AI configuration. Once those are
 completed and the preview passes the same journey, this can move to
-â€œREADY FOR PRODUCTION APPROVALâ€ â€” not before.
+Ã¢â‚¬Å“READY FOR PRODUCTION APPROVALÃ¢â‚¬Â Ã¢â‚¬â€ not before.
+
 
 
