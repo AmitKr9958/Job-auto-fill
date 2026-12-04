@@ -89,7 +89,6 @@ export default function DashboardPage() {
   };
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
-  const [loading, setLoading] = useState(true);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
@@ -144,10 +143,11 @@ export default function DashboardPage() {
               <div className="relative">
                 <Search className="absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" />
                 <input
-                  className="pl-6 pr-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Search jobs..."
+                  className="pl-6 pr-3 py-1.5 border border-slate-200 rounded-lg text-sm bg-slate-100 text-slate-400 cursor-not-allowed"
+                  placeholder="Job search integration pending"
                   value=""
-                  onChange={() => {}}
+                  disabled
+                  aria-label="Job search is not connected yet"
                 />
               </div>
             </div>

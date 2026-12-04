@@ -51,14 +51,14 @@ export default function ResumeStudioPage() {
         </div>
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Resume Studio</h1>
-          <p className="text-sm text-slate-500">Upload, parse, and tailor your resume for each job application.</p>
+          <p className="text-sm text-slate-500">Edit a local resume draft. Authenticated upload, AI tailoring, and account persistence are not connected to this page yet.</p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Upload panel */}
         <div className="border border-slate-200 rounded-xl p-4">
-          <h2 className="text-lg font-semibold text-slate-900 mb-3">1. Upload Resume</h2>
+          <h2 className="text-lg font-semibold text-slate-900 mb-3">1. Select Resume File (not uploaded)</h2>
           <p className="text-sm text-slate-500 mb-3">
             The backend parser supports PDF, DOCX and TXT. This page is not yet connected to the authenticated upload API; selected files are not sent or stored.
           </p>
@@ -66,9 +66,9 @@ export default function ResumeStudioPage() {
             <div className="flex flex-col items-center justify-center pt-5 pb-6">
               <Upload className="h-6 w-6 text-slate-400 mb-2" />
               <p className="text-sm text-slate-500">
-                <span className="font-semibold">Click to upload</span> or drag and drop
+                <span className="font-semibold">Select a file</span> (not uploaded)
               </p>
-              <p className="text-xs text-slate-400">PDF, DOCX, or TXT · Max 10MB</p>
+              <p className="text-xs text-slate-400">PDF, DOCX, or TXT · selection only; no file is sent</p>
             </div>
             <input
               type="file"
@@ -164,7 +164,7 @@ export default function ResumeStudioPage() {
           <span className="flex items-center gap-1"><Edit3 className="h-3.5 w-3.5" /> Back to Dashboard</span>
         </Link>
         <Link
-          href="#"
+          href="/"
           className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
         >
           <span className="flex items-center gap-1">Done <ChevronRight className="h-3.5 w-3.5" /></span>
