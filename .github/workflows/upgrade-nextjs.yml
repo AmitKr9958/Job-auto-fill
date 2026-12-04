@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - feature/production-hardening
-    paths:
-      - ".github/workflows/upgrade-nextjs.yml"
   workflow_dispatch:
 
 permissions:
