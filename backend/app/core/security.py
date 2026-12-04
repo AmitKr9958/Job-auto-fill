@@ -7,7 +7,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from jose import jwt, JWTError
+import jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel
 
@@ -50,7 +50,7 @@ def decode_token(token: str) -> Optional[TokenPayload]:
     try:
         decoded = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         return TokenPayload(**decoded)
-    except JWTError:
+    except jwt.PyJWTError:
         return None
 
 
