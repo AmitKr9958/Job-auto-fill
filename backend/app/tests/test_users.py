@@ -53,17 +53,28 @@ class TestAuth:
 
 
 class TestProtectedEndpoints:
-    def test_list_users_requires_token(self, client):
+    def test_no_public_user_collection_endpoint(self, client):
+        # Listing every platform user is intentionally not exposed: it would let
+        # any caller enumerate other customers' identities. The endpoint must not
+        # return account data to an unauthenticated caller.
         resp = client.get("/api/v1/users")
-        assert resp.status_code == 401, resp.text
+        assert resp.status_code in (401, 403, 404, 405), resp.text
+        assert '"items"' not in (resp.text or "")
 
-    def test_login_then_list_users(self, client):
+    def test_authenticated_user_cannot_enumerate_accounts(self, client):
         client.post("/api/v1/auth/register", json={"email": "list@test.com", "password": "Whatever123"})
         tok = client.post("/api/v1/auth/login", data={"username": "list@test.com", "password": "Whatever123"}).json()["access_token"]
-        resp = client.get("/api/v1/users", headers={"Authorization": f"Bearer {tok}"})
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-        assert "items" in body and "total" in body
+        headers = {"Authorization": f"Bearer {tok}"}
+
+        # A normal authenticated user still cannot list all accounts.
+        resp = client.get("/api/v1/users", headers=headers)
+        assert resp.status_code in (403, 404, 405), resp.text
+        assert '"items"' not in (resp.text or "")
+
+        # The supported self-service surface remains fully functional.
+        me = client.get("/api/v1/users/me", headers=headers)
+        assert me.status_code == 200, me.text
+        assert me.json()["email"] == "list@test.com"
 
     def test_profile_endpoint_works_after_login(self, client):
         client.post("/api/v1/auth/register", json={"email": "prof2@test.com", "password": "Whatever123"})
@@ -322,7 +333,23 @@ class TestJWTSecurity:
             resp = getattr(client, method)("/api/v1/jobs", headers={"Authorization": "Bearer missing"})
             assert resp.status_code == 401, resp.text
 
-        # User A creates a job (authenticated identity = A).
+        # A normal user cannot write to the global job registry.
+        denied = client.post(
+            "/api/v1/jobs",
+            headers={"Authorization": f"Bearer {token_a}"},
+            json={"title": "A's Job", "url": "https://example.com/a", "source": "indeed"},
+        )
+        assert denied.status_code == 403, denied.text
+
+        # Promote A to admin, then allow the platform-wide write.
+        db = test_db()
+        try:
+            user_a = db.query(models.User).filter(models.User.email == "xj@test.com").first()
+            user_a.role = "admin"
+            db.commit()
+        finally:
+            db.close()
+
         job_a_resp = client.post(
             "/api/v1/jobs",
             headers={"Authorization": f"Bearer {token_a}"},
@@ -331,31 +358,18 @@ class TestJWTSecurity:
         assert job_a_resp.status_code == 201, job_a_resp.text
         job_a_id = job_a_resp.json()["id"]
 
-        # User B creates their own job.
+        # B can read the shared job but still cannot create one.
+        read_resp = client.get(
+            f"/api/v1/jobs/{job_a_id}",
+            headers={"Authorization": f"Bearer {token_b}"},
+        )
+        assert read_resp.status_code == 200, read_resp.text
         job_b_resp = client.post(
             "/api/v1/jobs",
             headers={"Authorization": f"Bearer {token_b}"},
             json={"title": "B's Job", "url": "https://example.com/b", "source": "linkedin"},
         )
-        assert job_b_resp.status_code == 201, job_b_resp.text
-        job_b_id = job_b_resp.json()["id"]
-
-        # No protected endpoint accepts a client-supplied user id, so a user
-        # token can only act as its own authenticated identity
-        # (current["user"].id).
-
-        # Verify persisted data: two jobs exist, one per user; no client-supplied
-        # user id caused a job to be attributed to another user.
-        db = test_db()
-        try:
-            jobs = db.query(models.Job).all()
-            titles = {j.title for j in jobs}
-            assert "A's Job" in titles
-            assert "B's Job" in titles
-            a_job_db = db.query(models.Job).filter(models.Job.id == job_a_id).first()
-            assert a_job_db is not None
-        finally:
-            db.close()
+        assert job_b_resp.status_code == 403, job_b_resp.text
 
 
 

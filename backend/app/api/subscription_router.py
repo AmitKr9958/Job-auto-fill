@@ -12,8 +12,7 @@ from ..db import session as db_session
 router = APIRouter(prefix="", tags=["Subscriptions"])
 
 
-def get_db():
-    yield from db_session.get_db()
+from ..db.session import get_db
 
 
 @router.post("", response_model=schemas.SubscriptionRead, status_code=status.HTTP_201_CREATED)

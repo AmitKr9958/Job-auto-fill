@@ -198,6 +198,7 @@ class ResumeOptimizeIn(BaseModel):
     """Request to generate an AI-optimized job-specific resume."""
 
     master_sections: Dict[str, Any] = Field(default_factory=dict)
+    job_id: Optional[int] = None
     job_title: str = Field(min_length=1)
     job_description: str = Field(min_length=1)
     company_summary: Optional[str] = None

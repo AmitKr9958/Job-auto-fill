@@ -1,12 +1,27 @@
 """Application & application sub-entity schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ConfigDict
+
+ApplicationStatus = Literal[
+    "Saved",
+    "Interested",
+    "Review Required",
+    "Applied",
+    "Interview",
+    "Assessment",
+    "Offer",
+    "Rejected",
+    "Withdrawn",
+    "Pending",
+    "Failed",
+    "Expired",
+]
 
 
 
@@ -14,7 +29,7 @@ class ApplicationCreate(BaseModel):
     job_id: int
     application_url: Optional[str] = None
     confirmation_id: Optional[str] = None
-    status: str = "Review Required"
+    status: ApplicationStatus = "Review Required"
     reviewed: bool = False
     notes: Optional[str] = None
 
@@ -22,7 +37,7 @@ class ApplicationCreate(BaseModel):
 class ApplicationUpdate(BaseModel):
     application_url: Optional[str] = None
     confirmation_id: Optional[str] = None
-    status: Optional[str] = None
+    status: Optional[ApplicationStatus] = None
     reviewed: Optional[bool] = None
     notes: Optional[str] = None
 
@@ -32,11 +47,12 @@ class ApplicationRead(BaseModel):
     user_id: int
     job_id: int
     job_title: Optional[str] = None
+    job_company: Optional[str] = None
     resume_filename: Optional[str] = None
     application_url: Optional[str] = None
     confirmation_id: Optional[str] = None
     status: str = "Review Required"
-    submission_date: Optional[str] = None
+    submission_date: Optional[date] = None
     reviewed: bool = False
     notes: Optional[str] = None
     created_at: datetime
@@ -51,7 +67,7 @@ class ApplicationEventRead(BaseModel):
     application_id: int
     event_type: str
     payload: Optional[str] = None
-    occurred_at: Optional[str] = None
+    occurred_at: Optional[date] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

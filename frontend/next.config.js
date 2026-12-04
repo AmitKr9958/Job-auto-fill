@@ -2,7 +2,6 @@
 const path = require("path");
 
 const nextConfig = {
-  output: "standalone",
   turbopack: {
     // Pin Turbopack's module resolution to this app. The repository root is an
     // npm-workspaces monorepo that also has a (Tailwind v3) node_modules tree;

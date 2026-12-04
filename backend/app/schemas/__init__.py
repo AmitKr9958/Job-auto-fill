@@ -5,8 +5,8 @@ from .application import ApplicationCreate, ApplicationDocumentRead, Application
 from .company import CompanyCreate, CompanyRead, CompanyUpdate
 from .cover_letters import CoverLetterCreate, CoverLetterRead, CoverLetterUpdate
 from .job import (
-    JobBulkCreate, JobCreate, JobDeleted, JobList, JobMatchRead, JobRead, JobSearch,
-    JobUpdate, MatchResult,
+    JobBulkCreate, JobCreate, JobDeleted, JobDiscoverIn, JobDiscoverOut, JobList,
+    JobMatchRead, JobRead, JobSearch, JobUpdate, MatchResult,
 )
 from .others import (
     AIUsageRead, AuditLogRead, AutomationTaskCreate, AutomationTaskRead,
@@ -38,7 +38,8 @@ __all__ = [
     "PreferencesRead", "PreferencesUpdate",
     # jobs
     "JobCreate", "JobUpdate", "JobRead", "JobList", "JobDeleted",
-    "JobMatchRead", "MatchResult", "JobBulkCreate", "JobSearch",
+    "JobDiscoverIn", "JobDiscoverOut", "JobMatchRead", "MatchResult",
+    "JobBulkCreate", "JobSearch",
     # scheduled jobs
     "ScheduledJobRead", "ScheduledJobCreate",
     # applications

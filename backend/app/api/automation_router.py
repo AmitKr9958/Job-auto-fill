@@ -24,8 +24,7 @@ from ..services.system_services import (
 router = APIRouter(prefix="", tags=["Automation"])
 
 
-def get_db():
-    yield from db_session.get_db()
+from ..db.session import get_db
 
 
 @router.get("", response_model=List[schemas.AutomationTaskRead])
@@ -42,8 +41,15 @@ def create_task(payload: schemas.AutomationTaskCreate, current: dict = Depends(d
 
 @router.post("/{t_id}/log", response_model=schemas.AutomationLogRead)
 def add_log(t_id: int, level: str = "info", message: str = "", current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    log = automation_log_add(db, t_id, level, message)
+    task = db.query(models.AutomationTask).filter(
+        models.AutomationTask.id == t_id,
+        models.AutomationTask.user_id == current["user"].id,
+    ).first()
+    if task is None:
+        raise HTTPException(status_code=404, detail="Automation task not found")
+    log = automation_log_add(db, t_id, level, message[:2000])
     db.commit()
+    db.refresh(log)
     return log
 
 
@@ -74,6 +80,6 @@ def toggle_scheduled_job(job_id: int, current: dict = Depends(dependency.get_cur
 
 @router.delete("/scheduled-jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_scheduled_job(job_id: int, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    if not scheduled_job_delete(db, job_id):
+    if not scheduled_job_delete(db, job_id, current["user"].id):
         raise HTTPException(status_code=404, detail="Scheduled job not found")
     db.commit()

@@ -247,8 +247,17 @@ def _score_education(job: Dict, cand: Dict) -> Dict[str, Any]:
     return {"education_match": 0.0, "rationale": "education requirement not met"}
 
 
-def compute_match(job: Dict[str, Any], candidate: Dict[str, Any]) -> Dict[str, Any]:
-    """Compute an explainable 0-100 match. Pure function (no DB)."""
+def compute_match(job: Any, candidate: Dict[str, Any]) -> Dict[str, Any]:
+    """Compute an explainable 0-100 match. Pure function (no DB).
+
+    Callers may pass an ORM ``Job`` or a mapping; normalize once here so every
+    scoring helper can safely use ``job.get(...)``.
+    """
+    if not isinstance(job, dict):
+        job = {
+            column.name: getattr(job, column.name)
+            for column in job.__table__.columns
+        }
     disc = _extract_candidates(job, candidate)
     out: Dict[str, Any] = {"weights": dict(_WEIGHTS)}
 
@@ -286,16 +295,46 @@ def compute_match(job: Dict[str, Any], candidate: Dict[str, Any]) -> Dict[str, A
 
 
 def upsert_match(db: Session, job: models.Job, candidate: Dict[str, Any]) -> models.JobMatchScore:
-    """Persist a match record for (user, job)."""
+    """Persist the match for one (user, job) pair.
+
+    A given job can be scored independently by many users, so the lookup must
+    include user_id.  List-valued explainability fields are stored as a
+    human-readable comma-separated string (the columns are VARCHAR, not JSON).
+    """
+    user_id = candidate.get("user_id")
+    if user_id is None:
+        raise ValueError("candidate.user_id is required to persist a match")
+
     match = compute_match(job, candidate)
-    sc = db.query(models.JobMatchScore).filter(models.JobMatchScore.job_id == job.id).first()
+    sc = (
+        db.query(models.JobMatchScore)
+        .filter(
+            models.JobMatchScore.job_id == job.id,
+            models.JobMatchScore.user_id == user_id,
+        )
+        .first()
+    )
     if sc is None:
-        sc = models.JobMatchScore(job_id=job.id, user_id=candidate.get("user_id"))
+        sc = models.JobMatchScore(job_id=job.id, user_id=user_id)
         db.add(sc)
-    for field in ["skills_match", "experience_match", "responsibilities_match", "designation_match",
-                   "industry_match", "location_match", "compensation_match", "career_growth_match",
-                   "education_match", "skills_matched", "skills_missing", "missing_optional_skills",
-                   "rationale", "recommendation", "weighting_version"]:
-        setattr(sc, field, match.get(field, 0 if field == "skills_matched" else None))
+
+    scalar_fields = [
+        "skills_match", "experience_match", "responsibilities_match",
+        "designation_match", "industry_match", "location_match",
+        "compensation_match", "career_growth_match", "education_match",
+        "rationale", "recommendation", "weighting_version",
+    ]
+    for field in scalar_fields:
+        value = match.get(field)
+        if value is not None:
+            setattr(sc, field, value)
+
+    for field in ("skills_matched", "skills_missing", "missing_optional_skills"):
+        value = match.get(field) or []
+        if isinstance(value, (list, tuple, set)):
+            value = ", ".join(str(item) for item in value)
+        setattr(sc, field, str(value)[:2048] if value else None)
+
     sc.match_score = match["match_score"]
+    db.flush()
     return sc

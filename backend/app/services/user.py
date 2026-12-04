@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import desc, func
@@ -25,7 +26,7 @@ def get_by_id(db: Session, user_id: int) -> Optional[models.User]:
 
 
 def get_by_email(db: Session, email: str) -> Optional[models.User]:
-    return get(db, email=email)
+    return get(db, email=(email or "").strip().lower())
 
 
 def create(db: Session, payload: schemas.UserCreate) -> models.User:
@@ -38,6 +39,7 @@ def create(db: Session, payload: schemas.UserCreate) -> models.User:
         password_hash=security.hash_password(payload.password),
         role="user",
         is_email_verified=True,
+        email_verified_at=datetime.now(timezone.utc),
     )
     db.add(user)
     # Flush to assign the user id before linking the profile

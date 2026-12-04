@@ -1,0 +1,159 @@
+"use client";
+
+export const TOKEN_KEY = "jobpilot_access_token";
+export const USER_KEY = "jobpilot_user";
+
+export interface SessionUser {
+  id: number;
+  email: string;
+  full_name?: string | null;
+  role: string;
+}
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export function apiBase(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      return "http://127.0.0.1:8000";
+    }
+  }
+  return "";
+}
+
+export function apiBaseLabel(): string {
+  const base = apiBase();
+  return base || "Not configured (set NEXT_PUBLIC_API_URL)";
+}
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.sessionStorage.getItem(TOKEN_KEY);
+}
+
+export function getStoredUser(): SessionUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.sessionStorage.getItem(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as SessionUser;
+  } catch {
+    return null;
+  }
+}
+
+export function storeSession(token: string, user: SessionUser): void {
+  window.sessionStorage.setItem(TOKEN_KEY, token);
+  window.sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+}
+
+export function clearSession(): void {
+  if (typeof window === "undefined") return;
+  window.sessionStorage.removeItem(TOKEN_KEY);
+  window.sessionStorage.removeItem(USER_KEY);
+}
+
+async function parseError(response: Response): Promise<string> {
+  try {
+    const body = await response.json();
+    if (typeof body?.detail === "string") return body.detail;
+    if (Array.isArray(body?.detail)) {
+      return body.detail
+        .map((item: { msg?: string; loc?: unknown[] }) =>
+          item?.msg ? `${(item.loc || []).slice(-1).join(".")}: ${item.msg}` : "Invalid input",
+        )
+        .join("; ");
+    }
+  } catch {
+    // Fall through to the HTTP status.
+  }
+  return `Request failed (HTTP ${response.status})`;
+}
+
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 45_000,
+): Promise<T> {
+  const base = apiBase();
+  if (!base) {
+    throw new ApiError(
+      0,
+      "The backend URL is not configured. Set NEXT_PUBLIC_API_URL for this deployment.",
+    );
+  }
+  const headers = new Headers(init.headers || {});
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      ...init,
+      headers,
+      signal: controller.signal,
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new ApiError(0, "The request timed out. The local AI may still be loading its model.");
+    }
+    throw new ApiError(0, "Cannot reach the backend. Check that it is running and CORS allows this origin.");
+  } finally {
+    window.clearTimeout(timer);
+  }
+
+  if (response.status === 401) {
+    clearSession();
+    window.dispatchEvent(new Event("jobpilot:unauthorized"));
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseError(response));
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+export async function loginRequest(email: string, password: string) {
+  const body = new URLSearchParams({ username: email, password });
+  return api<{ access_token: string; token_type: string; user: SessionUser }>(
+    "/api/v1/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    },
+  );
+}
+
+export async function registerRequest(
+  email: string,
+  password: string,
+  fullName: string,
+) {
+  return api<{ access_token: string; token_type: string; user: SessionUser }>(
+    "/api/v1/auth/register",
+    {
+      method: "POST",
+      body: JSON.stringify({ email, password, full_name: fullName || undefined }),
+    },
+  );
+}

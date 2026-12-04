@@ -17,7 +17,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from ..config import settings
-from ..services.ai import AIUnavailableError, chat
+from ..services.ai import AIUnavailableError, chat_sync
 from .match import compute_match, upsert_match, _WEIGHTS
 
 logger = logging.getLogger(__name__)
@@ -104,19 +104,19 @@ def _build_prompt(job: Dict[str, Any], candidate: Dict[str, Any]) -> str:
 def _call_ai(job: Dict[str, Any], candidate: Dict[str, Any]) -> Dict[str, Any]:
     prompt = _build_prompt(job, candidate)
     try:
-        out = chat([{"role": "user", "content": prompt}], max_tokens=1200)
-        text = out.strip()
+        # Blocking client: this function is called from synchronous code paths.
+        text = chat_sync([{"role": "user", "content": prompt}], max_tokens=1200)
+        text = text.strip()
         # Extract JSON between first { and last }
         start = text.find("{")
         end = text.rfind("}")
         if start == -1 or end == -1 or end <= start:
             return FALLBACK_VALUES.copy()
         raw = text[start:end + 1]
-        # Minimal JSON parse (no extra deps); handle trailing commas
-        fixed = raw.replace(": null", ": null")  # no-op safety
         import json as _json
-        data = _json.loads(fixed)
-        return {k: v for k, v in data.items() if k in FALLBACK_VALUES}
+        data = _json.loads(raw)
+        allowed = set(FALLBACK_VALUES) | {"explanation"}
+        return {k: v for k, v in data.items() if k in allowed}
     except Exception as exc:
         logger.warning("AI match provider failed: %s", exc)
         return FALLBACK_VALUES.copy()

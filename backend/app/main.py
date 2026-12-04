@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
+import os
+import time
 from contextlib import asynccontextmanager
-from typing import List
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -32,6 +33,16 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("jobpilot.pro")
+STARTED_AT = time.monotonic()
+
+# A wildcard origin combined with credentialed requests is invalid and
+# dangerous.  Fail closed in production instead of silently weakening CORS.
+if "*" in settings.BACKEND_CORS_ORIGINS:
+    if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+        raise RuntimeError(
+            "Wildcard CORS is forbidden in production; configure explicit origins"
+        )
+    logger.warning("Wildcard CORS configured in a non-production environment")
 
 
 from sqlalchemy import text
@@ -80,6 +91,24 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+    )
+    if request.url.path.startswith(("/api/v1/auth", "/api/v1/users")):
+        response.headers.setdefault("Cache-Control", "no-store")
+    if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload"
+        )
+    return response
+
+
 # CORS
 app.add_middleware(
     CORSMiddleware,
@@ -125,4 +154,23 @@ async def root():
         "environment": settings.ENVIRONMENT,
         "docs": "/docs",
         "openapi": "/openapi.json",
+    }
+
+
+@app.get("/api/v1/version", tags=["System"])
+async def version():
+    """Deployment identity used to verify which commit is actually live."""
+    commit = (
+        os.environ.get("RENDER_GIT_COMMIT")
+        or os.environ.get("VERCEL_GIT_COMMIT_SHA")
+        or os.environ.get("GIT_COMMIT")
+        or "unknown"
+    )
+    return {
+        "service": settings.PROJECT_NAME,
+        "version": settings.VERSION,
+        "environment": settings.ENVIRONMENT,
+        "commit": commit[:40],
+        "render_service_id": os.environ.get("RENDER_SERVICE_ID", ""),
+        "uptime_seconds": int(time.monotonic() - STARTED_AT),
     }

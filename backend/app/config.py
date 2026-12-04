@@ -57,8 +57,21 @@ class Settings(BaseSettings):
     AI_API_KEY: Annotated[str, Field(default="")] = ""
     AI_BASE_URL: Annotated[str, Field(default="http://127.0.0.1:11434/v1")] = "http://127.0.0.1:11434/v1"
     AI_MODEL: Annotated[str, Field(default="qwen2.5:3b")] = "qwen2.5:3b"
-    AI_TIMEOUT_SECONDS: Annotated[int, Field(default=90)] = 90
+    # A cold 3B model on a 2-core CPU can take several minutes to load from disk
+    # before it emits its first token.  Warm requests are far faster.  Hosted
+    # providers should set a shorter timeout explicitly.
+    AI_TIMEOUT_SECONDS: Annotated[int, Field(default=300, ge=5, le=900)] = 300
     AI_FALLBACK_MODE: Annotated[str, Field(default="template")] = "template"
+    # Reasoning control: Ollama "thinking" models spend the output budget on
+    # hidden reasoning and can return empty content. Default to disabling it.
+    AI_THINKING: Annotated[bool, Field(default=False)] = False
+    # Opt-in: accept a reasoning-only message as the answer when content is empty.
+    AI_REASONING_AS_CONTENT: Annotated[bool, Field(default=False)] = False
+    # Never persist uploaded resumes or generated letters in usage logs unless
+    # an operator explicitly opts in.
+    AI_LOG_CONTENT: Annotated[bool, Field(default=False)] = False
+    # Human-readable notice shown in the UI.  Empty means local-only.
+    AI_PRIVACY_NOTICE: Annotated[str, Field(default="")] = ""
 
     # AI proxy allowlists are controlled only by backend environment configuration.
     # Never accept an upstream URL from an API request.

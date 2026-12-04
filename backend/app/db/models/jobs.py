@@ -51,5 +51,14 @@ class Job(Base, SoftDeleteMixin):
         UniqueConstraint(extern_id, source),  # extern_id + source is unique
     )
 
+    @property
+    def company_name(self) -> str | None:
+        """Expose the related company name through the read schema."""
+        return self.company.name if self.company is not None else None
+
+    @property
+    def is_active(self) -> bool:
+        return self.job_status == "active" and not self.is_deleted
+
     def __repr__(self) -> str:
         return f"<Job id={self.id} company_id={self.company_id} title={self.title} source={self.source} url={self.url}>"

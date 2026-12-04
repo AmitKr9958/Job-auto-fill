@@ -1,71 +1,287 @@
-"""Resumes router."""
+"""Resume upload, parsing, safe storage and AI tailoring routes."""
 
 from __future__ import annotations
 
+import json
+import logging
+import shutil
+import uuid
+import zipfile
+from pathlib import Path
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi import File, UploadFile, Form
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-import logging
-import os
 
 from .. import models, schemas, services
-from ..services.resume import resume_create, parse_resume
+from ..config import settings
 from ..core import dependency
-from ..db import session as db_session
+from ..db.session import get_db
+from ..services.resume import parse_resume, resume_create
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="", tags=["Resumes"])
 
-
-def get_db():
-    yield from db_session.get_db()
-
-
-@router.get("", response_model=schemas.Paginated[schemas.ResumeRead])
-def list_resumes(is_master: bool = True, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    items = services.resume_list_by_user(db, current["user"].id, is_master=is_master)
-    return {"total": len(items), "page": 1, "page_size": 50, "items": [schemas.ResumeRead.model_validate(r) for r in items]}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+_ALLOWED = {"pdf", "docx", "txt"}
+_MIME = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "txt": "text/plain",
+}
 
 
-@router.post("", response_model=schemas.ResumeRead, status_code=status.HTTP_201_CREATED)
-def create_resume(payload: schemas.ResumeCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    resume = resume_create(db, current["user"].id, payload)
-    db.commit()
+def _owned_resume(db: Session, user_id: int, resume_id: int) -> models.Resume:
+    resume = (
+        db.query(models.Resume)
+        .filter(
+            models.Resume.id == resume_id,
+            models.Resume.user_id == user_id,
+            models.Resume.is_deleted != True,  # noqa: E712
+        )
+        .first()
+    )
+    if resume is None:
+        raise HTTPException(status_code=404, detail="Resume not found")
     return resume
 
 
+def _safe_artifact_path(relative_path: str, user_id: int) -> Path:
+    root = settings.artifacts_path.resolve()
+    candidate = (root / relative_path).resolve()
+    user_root = (root / "resumes" / str(user_id)).resolve()
+    if user_root not in candidate.parents or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Resume file not found")
+    return candidate
+
+
+def _validate_magic(data: bytes, ext: str) -> None:
+    if ext == "pdf" and not data.lstrip().startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="File content is not a valid PDF")
+    if ext == "docx":
+        if not data.startswith(b"PK"):
+            raise HTTPException(status_code=400, detail="File content is not a valid DOCX")
+        try:
+            import io
+
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                if "word/document.xml" not in archive.namelist():
+                    raise HTTPException(status_code=400, detail="DOCX is missing document.xml")
+        except zipfile.BadZipFile:
+            raise HTTPException(status_code=400, detail="File content is not a valid DOCX") from None
+    if ext == "txt":
+        if b"\x00" in data:
+            raise HTTPException(status_code=400, detail="Text resume contains binary data")
+        try:
+            data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise HTTPException(status_code=400, detail="Text resume must be UTF-8") from None
+
+
+@router.get("", response_model=schemas.Paginated[schemas.ResumeRead])
+def list_resumes(
+    is_master: bool = True,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    items = services.resume_list_by_user(db, current["user"].id, is_master=is_master)
+    return {
+        "total": len(items),
+        "page": 1,
+        "page_size": 50,
+        "items": [schemas.ResumeRead.model_validate(r) for r in items],
+    }
+
+
+@router.post("", response_model=schemas.ResumeRead, status_code=status.HTTP_201_CREATED)
+def create_resume(
+    payload: schemas.ResumeCreate,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = resume_create(db, current["user"].id, payload)
+    db.commit()
+    db.refresh(resume)
+    return resume
+
+
+@router.post("/upload", response_model=schemas.ResumeRead, status_code=status.HTTP_201_CREATED)
+async def upload_resume(
+    file: UploadFile = File(...),
+    title: str = Form("Uploaded Resume"),
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Validate, persistently store and parse a PDF/DOCX/TXT resume.
+
+    The previous implementation deleted the temporary file immediately after
+    saving its path, so downloads and re-parsing were impossible.  Files now
+    live under the artifacts directory, scoped to the owning user.
+    """
+    filename = file.filename or ""
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in _ALLOWED:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type. Allowed: {sorted(_ALLOWED)}",
+        )
+
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Resume exceeds the 10 MB limit")
+    _validate_magic(data, ext)
+
+    user_id = current["user"].id
+    relative_dir = Path("resumes") / str(user_id)
+    absolute_dir = (settings.artifacts_path / relative_dir).resolve()
+    absolute_dir.mkdir(parents=True, exist_ok=True)
+    stored_name = f"{uuid.uuid4().hex}.{ext}"
+    absolute_path = absolute_dir / stored_name
+    absolute_path.write_bytes(data)
+    relative_path = str(relative_dir / stored_name)
+
+    try:
+        parsed = parse_resume(str(absolute_path), ext)
+        word_count = len((parsed.get("summary") or "").split()) + sum(
+            len(str(item).split())
+            for key in ("experience", "education", "certifications")
+            for item in (parsed.get(key) or [])
+        )
+
+        resume = resume_create(
+            db,
+            user_id,
+            schemas.ResumeCreate(
+                title=(title or "Uploaded Resume")[:255],
+                file_path=relative_path,
+                file_type=ext,
+            ),
+        )
+        resume.mime_type = _MIME[ext]
+        resume.word_count = word_count
+        resume.status = "ready"
+        db.add(resume)
+        db.flush()
+
+        # Store each parsed section as editable structured data.
+        section_values = {
+            "summary": parsed.get("summary") or "",
+            "skills": json.dumps(parsed.get("skills") or []),
+            "experience": json.dumps(parsed.get("experience") or []),
+            "education": json.dumps(parsed.get("education") or []),
+            "certifications": json.dumps(parsed.get("certifications") or []),
+        }
+        for index, (section_type, content) in enumerate(section_values.items()):
+            if content and content != "[]":
+                db.add(
+                    models.ResumeSection(
+                        resume_id=resume.id,
+                        section_type=section_type,
+                        title=section_type.replace("_", " ").title(),
+                        content=content,
+                        order_index=index,
+                    )
+                )
+
+        profile = services.user.profile_get_by_user(db, user_id)
+        if profile is None and parsed.get("full_name"):
+            profile = models.UserProfile(
+                user_id=user_id, full_name=str(parsed["full_name"])[:255]
+            )
+            db.add(profile)
+        if profile is not None:
+            for field in ("full_name", "email", "phone", "headline"):
+                value = parsed.get(field)
+                if value:
+                    setattr(profile, field, str(value)[:255] if field != "email" else str(value)[:320])
+            if parsed.get("summary"):
+                profile.bio_summary = str(parsed["summary"])[:5000]
+
+        db.commit()
+        db.refresh(resume)
+        return resume
+    except HTTPException:
+        db.rollback()
+        absolute_path.unlink(missing_ok=True)
+        raise
+    except Exception:
+        db.rollback()
+        absolute_path.unlink(missing_ok=True)
+        logger.exception("Resume upload/parse failed")
+        raise HTTPException(status_code=422, detail="Resume could not be parsed") from None
+
+
 @router.get("/{r_id}", response_model=schemas.ResumeRead)
-def get_resume(r_id: int, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    r = services.resume_list_by_user(db, current["user"].id, is_master=True)
-    r = next((x for x in r if x.id == r_id), None)
-    if not r:
-        raise HTTPException(status_code=404, detail="Resume not found")
-    return r
+def get_resume(
+    r_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _owned_resume(db, current["user"].id, r_id)
+
+
+@router.get("/{r_id}/download")
+def download_resume(
+    r_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = _owned_resume(db, current["user"].id, r_id)
+    path = _safe_artifact_path(resume.file_path, current["user"].id)
+    return FileResponse(
+        path,
+        media_type=resume.mime_type or "application/octet-stream",
+        filename=f"{resume.title}.{resume.file_type}",
+    )
+
+
+@router.delete("/{r_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_resume(
+    r_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = _owned_resume(db, current["user"].id, r_id)
+    resume.soft_delete()
+    db.commit()
+    return None
 
 
 @router.post("/{r_id}/optimize", response_model=schemas.ResumeOptimizeOut)
-def optimize_for_job(r_id: int, payload: schemas.ResumeOptimizeIn, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    """Generate an ATS-tailored resume version for a job with the Ollama AI model."""
-    resumes = services.resume_list_by_user(db, current["user"].id, is_master=True)
-    resume = next((r for r in resumes if r.id == r_id), None)
-    if not resume:
-        raise HTTPException(status_code=404, detail="Master resume not found")
-
+async def optimize_for_job(
+    r_id: int,
+    payload: schemas.ResumeOptimizeIn,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Generate an ATS-tailored resume version with the configured AI model."""
+    resume = _owned_resume(db, current["user"].id, r_id)
     master_sections = payload.master_sections or {}
-    # If the caller did not supply the parsed resume text, fall back to the
-    # uploaded file's stored metadata (no AI until sections are extracted).
     if not master_sections:
-        master_sections = {
-            "summary": resume.title or "Untitled Resume",
-            "experience": [],
-            "education": [],
-            "skills": [],
-        }
+        sections = (
+            db.query(models.ResumeSection)
+            .filter(models.ResumeSection.resume_id == resume.id)
+            .order_by(models.ResumeSection.order_index)
+            .all()
+        )
+        master_sections = {}
+        for section in sections:
+            try:
+                master_sections[section.section_type] = json.loads(section.content)
+            except (TypeError, json.JSONDecodeError):
+                master_sections[section.section_type] = section.content
+        if not master_sections:
+            raise HTTPException(
+                status_code=409,
+                detail="Resume has no parsed sections; upload or edit the resume first",
+            )
 
     try:
-        result = services.ai.optimize_resume(
+        result = await services.ai.optimize_resume(
             master_sections=master_sections,
             job_title=payload.job_title,
             job_description=payload.job_description,
@@ -74,109 +290,35 @@ def optimize_for_job(r_id: int, payload: schemas.ResumeOptimizeIn, current: dict
             user_id=current["user"].id,
         )
     except Exception as exc:  # pragma: no cover - defensive
-        logger = logging.getLogger(__name__)
         logger.exception("AI resume optimisation failed: %s", exc)
-        raise HTTPException(status_code=502, detail="AI optimisation failed (downstream service error)") from exc
+        raise HTTPException(
+            status_code=502, detail="AI optimisation failed (downstream service error)"
+        ) from exc
 
-    # Persist a version snapshot for audit + export.
     services.resume_generate_version(
         db,
         resume_id=r_id,
         version_name="ai-optimized",
         content=result.revision_notes,
-        content_json=__import__("json").dumps(result.optimized_sections),
+        content_json=json.dumps(result.optimized_sections),
         generated_from_job_id=payload.job_id,
-        keyword_coverage=result.keyword_coverage if hasattr(result, "keyword_coverage") else None,
+        keyword_coverage=None,
     )
+    db.commit()
     return result
 
 
 @router.post("/{r_id}/generate-version", response_model=schemas.ResumeVersionRead)
-def generate_version(r_id: int, payload: schemas.ResumeVersionCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    resume = services.resume_list_by_user(db, current["user"].id, is_master=True)
-    resume = next((x for x in resume if x.id == r_id), None)
-    if not resume:
-        raise HTTPException(status_code=404, detail="Resume not found")
-    v = services.resume_generate_version(db, resume_id=r_id, **payload.model_dump())
-    db.commit()
-    return v
-
-
-# ---------------------------------------------------------------------------
-# Resume upload (PDF / DOCX / TXT) → parse → create master resume + update profile
-# ---------------------------------------------------------------------------
-@router.post("/upload", response_model=schemas.ResumeRead, status_code=status.HTTP_201_CREATED)
-async def upload_resume(
-    file: UploadFile = File(...),
-    title: str = Form("Uploaded Resume"),
+def generate_version(
+    r_id: int,
+    payload: schemas.ResumeVersionCreate,
     current: dict = Depends(dependency.get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Upload a resume file (PDF/DOCX/TXT), parse it, and store as master resume."""
-    allowed_types = {"pdf", "docx", "txt"}
-    file_ext = file.filename.rsplit(".", 1)[-1].lower() if file.filename else ""
-    if file_ext not in allowed_types:
-        raise HTTPException(status_code=400, detail=f"Unsupported file type: {file_ext}. Allowed: {allowed_types}")
-
-    # Save to a temporary file
-    import tempfile
-    import shutil
-    with tempfile.NamedTemporaryFile(delete=False, suffix=f".{file_ext}") as tmp:
-        shutil.copyfileobj(file.file, tmp)
-        tmp_path = tmp.name
-
-    try:
-        # Parse the resume
-        parsed = services.resume.parse_resume(tmp_path, file_ext)
-
-        # Create the resume record
-        resume = resume_create(
-            db,
-            current["user"].id,
-            schemas.ResumeCreate(
-                title=title,
-                file_path=tmp_path,
-                file_type=file_ext,
-            ),
-        )
-        db.commit()
-
-        # Update the master profile with parsed data
-        from .. import models
-        profile = db.query(models.UserProfile).filter(
-            models.UserProfile.user_id == current["user"].id,
-            models.UserProfile.is_deleted != True,
-        ).first()
-
-        if profile:
-            updates = {}
-            if parsed.get("full_name"):
-                updates["full_name"] = parsed["full_name"]
-            if parsed.get("email"):
-                updates["email"] = parsed["email"]
-            if parsed.get("phone"):
-                updates["phone"] = parsed["phone"]
-            if parsed.get("headline"):
-                updates["headline"] = parsed["headline"]
-            if parsed.get("summary"):
-                updates["bio_summary"] = parsed["summary"]
-            if parsed.get("skills"):
-                updates["skills"] = parsed["skills"]
-            if parsed.get("experience"):
-                # Flatten experience into a single string for profile
-                updates["experience"] = " | ".join(parsed["experience"])
-            if parsed.get("education"):
-                updates["education"] = " | ".join(parsed["education"])
-            if parsed.get("certifications"):
-                updates["certifications"] = " | ".join(parsed["certifications"])
-
-            if updates:
-                for field, value in updates.items():
-                    setattr(profile, field, value)
-                db.commit()
-
-        return resume
-    finally:
-        # Clean up the temp file
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
+    _owned_resume(db, current["user"].id, r_id)
+    version = services.resume_generate_version(
+        db, resume_id=r_id, **payload.model_dump()
+    )
+    db.commit()
+    db.refresh(version)
+    return version

@@ -35,11 +35,26 @@ from backend.app.api.job_router import get_db as job_get_db  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Real PostgreSQL engine (jobpilot_test) + session factory.
+#
+# These tests DROP every table in the target database, so they are opt-in only
+# and refuse to run against anything whose database name does not look like a
+# disposable test database.  The default SQLite suite never touches PostgreSQL.
 # ---------------------------------------------------------------------------
 TEST_URL = os.environ.get(
     "DATABASE_URL",
     "postgresql+psycopg2://jobpilot_test:jobpilot_test@127.0.0.1:5432/jobpilot_test",
 )
+
+_RUN_POSTGRES = os.environ.get("RUN_POSTGRES_TESTS", "").strip().lower() in {"1", "true", "yes"}
+_db_name = TEST_URL.rsplit("/", 1)[-1].split("?", 1)[0].lower()
+_safe_db = _db_name in {"jobpilot_test", "jobpilot_ci"} or _db_name.endswith("_test")
+if not _RUN_POSTGRES or not TEST_URL.startswith("postgresql") or not _safe_db:
+    pytest.skip(
+        "PostgreSQL integration tests are opt-in and require RUN_POSTGRES_TESTS=1 "
+        "plus a disposable *_test/*_ci database.",
+        allow_module_level=True,
+    )
+
 sync_engine = create_engine(TEST_URL, pool_pre_ping=True)
 TestSessionLocal = sessionmaker(bind=sync_engine, autoflush=False, expire_on_commit=False)
 
@@ -139,9 +154,11 @@ class TestPostgresRegistration:
 
 
 class TestPostgresProtectedEndpoints:
-    def test_list_users_requires_token(self, client):
+    def test_no_public_user_collection_endpoint(self, client):
+        # Listing all users is intentionally not exposed to any caller.
         resp = client.get("/api/v1/users")
-        assert resp.status_code == 401, resp.text
+        assert resp.status_code in (401, 403, 404, 405), resp.text
+        assert '"items"' not in (resp.text or "")
 
     def test_profile_endpoint_works_after_login(self, client):
         client.post("/api/v1/auth/register", json={

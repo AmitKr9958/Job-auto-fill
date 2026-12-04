@@ -14,8 +14,7 @@ from ..db import session as db_session
 router = APIRouter(prefix="", tags=["Companies"])
 
 
-def get_db():
-    yield from db_session.get_db()
+from ..db.session import get_db
 
 
 @router.get("", response_model=schemas.Paginated[schemas.CompanyRead])

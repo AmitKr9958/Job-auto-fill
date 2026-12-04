@@ -27,7 +27,7 @@ def resume_create(db: Session, user_id: int, obj_in: schemas.ResumeCreate) -> mo
     return r
 
 
-def resume_generate_version(db: Session, user_id: int, **kwargs) -> models.ResumeVersion:
+def resume_generate_version(db: Session, **kwargs) -> models.ResumeVersion:
     obj = models.ResumeVersion(resume_id=kwargs.pop("resume_id"), **kwargs)
     db.add(obj)
     return obj

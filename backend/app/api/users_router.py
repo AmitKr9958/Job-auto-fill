@@ -17,37 +17,13 @@ router = APIRouter(
     default_response_class=JSONResponse,
 )
 
-def get_db():
-    from ..db.session import get_db as _g
-    yield from _g()
+from ..db.session import get_db
 
 
-def list_users(db: Session = Depends(get_db)):
-    users = services.user.list_with_pagination(db, page=1, page_size=20)
-    return {"total": len(users), "page": 1, "page_size": 20, "items": [schemas.UserPublic.model_validate(u) for u in users]}
-
-
-def get_current_user(db: Session = Depends(get_db)):
-    # Authenticated via a header-drivenJWTHook in the app; resolved by the caller.
-    raise HTTPException(status_code=403, detail="Authentication not enabled in this route")
-
-
-# Route for collection endpoints (e.g., GET /api/v1/users)
-@router.get("/", include_in_schema=False)
-def users_collection_fallback(
-    request: Request = None,
-    db: Session = Depends(get_db),
-):
-    # Check for Authorization: Bearer *** header
-    auth_header = request.headers.get("Authorization", "") if request else ""
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Authentication required")
-    token = auth_header.split("Bearer ")[1]
-    from ..core import security
-    payload = security.decode_token(token)
-    if payload is None or payload.type != "access":
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    return list_users(db)
+# NOTE: There is deliberately no GET /users collection endpoint.  Listing all
+# platform users to any authenticated caller leaks other customers' identities.
+# Administrative listings belong behind an explicit admin role check and are
+# not part of the current product surface.
 
 
 @router.get("/me", response_model=schemas.UserPublic)

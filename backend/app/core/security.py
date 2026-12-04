@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -42,7 +43,16 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None) -> str:
     now = datetime.now(timezone.utc)
-    payload = {"sub": str(user_id), "type": "access", "exp": now + (expires_delta or timedelta(minutes=30))}
+    payload = {
+        "sub": str(user_id),
+        "type": "access",
+        "iat": now,
+        # NOTE: no `nbf`. Emitting nbf=now makes PyJWT reject a just-issued
+        # token when the clock second boundary lands between encode/decode.
+        "jti": uuid.uuid4().hex,
+        "exp": now
+        + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)),
+    }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 

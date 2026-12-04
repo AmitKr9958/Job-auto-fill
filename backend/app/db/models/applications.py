@@ -38,5 +38,13 @@ class Application(Base):
         UniqueConstraint(user_id, job_id),
     )
 
+    @property
+    def job_title(self) -> str | None:
+        return self.job.title if self.job is not None else None
+
+    @property
+    def job_company(self) -> str | None:
+        return self.job.company_name if self.job is not None else None
+
     def __repr__(self) -> str:
         return f"<Application id={self.id} user_id={self.user_id} job_id={self.job_id} status={self.status}>"

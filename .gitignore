@@ -57,3 +57,6 @@ nul
 
 # PostgreSQL credential test script
 verify_pw.py
+
+# Runtime data: uploaded resumes and generated artifacts (personal data)
+backend/data/

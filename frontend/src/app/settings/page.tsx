@@ -1,0 +1,344 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Bot,
+  CheckCircle2,
+  CircleSlash,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import {
+  Badge,
+  Card,
+  ErrorBanner,
+  Loading,
+  PageHeader,
+  buttonPrimary,
+  buttonSecondary,
+} from "@/components/ui";
+import { ApiError, api, apiBaseLabel } from "@/lib/api";
+
+interface Provider {
+  id: string;
+  name: string;
+  kind: string;
+  free: boolean;
+  paid: boolean | null;
+  requires_key: boolean;
+  docs: string;
+  privacy: string;
+  enabled: boolean;
+  configured: boolean;
+}
+
+interface Registry {
+  active: {
+    id: string;
+    provider?: string;
+    name: string;
+    model: string;
+    endpoint_host: string;
+    api_key_configured: boolean;
+    is_local: boolean;
+    timeout_seconds: number;
+    fallback_mode: string;
+    privacy_notice?: string;
+  };
+  providers: Provider[];
+  note: string;
+}
+
+interface Status {
+  provider: string;
+  model: string;
+  reachable: boolean;
+  model_available: boolean;
+  is_local: boolean;
+  models: string[];
+  latency_seconds?: number;
+  error?: string;
+}
+
+export default function SettingsPage() {
+  const [registry, setRegistry] = useState<Registry | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    const [registryResult, statusResult, modelsResult] = await Promise.allSettled([
+      api<Registry>("/api/v1/ai/providers"),
+      api<Status>("/api/v1/ai/status"),
+      api<{ models: string[] }>("/api/v1/ai/models"),
+    ]);
+    if (registryResult.status === "fulfilled") setRegistry(registryResult.value);
+    if (statusResult.status === "fulfilled") setStatus(statusResult.value);
+    if (modelsResult.status === "fulfilled") setModels(modelsResult.value.models);
+    const failure = [registryResult, statusResult].find(
+      (result) => result.status === "rejected",
+    );
+    if (failure && failure.status === "rejected") {
+      setError(
+        failure.reason instanceof ApiError
+          ? failure.reason.detail
+          : "AI settings could not be loaded.",
+      );
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function testConnection() {
+    setTesting(true);
+    setError("");
+    setTestResult("");
+    try {
+      const result = await api<{ content: string; provider: string; model: string }>(
+        "/api/v1/ai/test",
+        { method: "POST", body: JSON.stringify({}) },
+        320_000,
+      );
+      setTestResult(`${result.provider} / ${result.model}: ${result.content}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "AI test failed.");
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <AppShell>
+      <PageHeader
+        title="AI & settings"
+        description="The active provider is server-configured. This page never receives or stores an API key."
+        actions={
+          <button type="button" onClick={() => void load()} className={buttonSecondary}>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Refresh
+          </button>
+        }
+      />
+
+      {error ? <ErrorBanner message={error} /> : null}
+
+      {loading ? (
+        <Loading label="Checking provider status…" />
+      ) : (
+        <div className="grid gap-6 xl:grid-cols-[1.2fr_1fr]">
+          <div className="space-y-6">
+            <Card className="p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bot className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                  <h2 className="font-semibold">Active provider</h2>
+                </div>
+                <Badge tone={status?.reachable ? "green" : "amber"}>
+                  {status?.reachable ? "reachable" : "not reachable"}
+                </Badge>
+              </div>
+              <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-slate-500">Provider</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {registry?.active.name || status?.provider || "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-slate-500">Model</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {registry?.active.model || status?.model || "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-slate-500">Endpoint host</dt>
+                  <dd className="mt-1 break-all text-sm font-medium">
+                    {registry?.active.endpoint_host || "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-slate-500">Timeout</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {registry?.active.timeout_seconds ?? "—"}s
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-slate-500">Credential</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {registry?.active.api_key_configured ? "configured (hidden)" : "not required / not set"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-slate-500">Privacy</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {registry?.active.is_local ? "This computer" : "Hosted provider"}
+                  </dd>
+                </div>
+              </dl>
+
+              {status && !status.reachable ? (
+                <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                  {status.error || "Start Ollama and make sure the configured model is installed."}
+                </p>
+              ) : null}
+
+              {status?.reachable ? (
+                <p className="mt-4 flex items-center gap-2 text-sm text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  Model {status.model_available ? "is installed" : "is not in the server list"}
+                  {status.latency_seconds ? ` · discovery ${status.latency_seconds}s` : ""}
+                </p>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={() => void testConnection()}
+                disabled={testing}
+                className={`${buttonPrimary} mt-4`}
+              >
+                {testing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                )}
+                {testing ? "Waiting for real inference…" : "Test real connection"}
+              </button>
+              <p className="mt-2 text-xs text-slate-500">
+                This sends one tiny prompt through the provider. A cold local model can take
+                several minutes.
+              </p>
+              {testResult ? (
+                <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-sm text-emerald-800">
+                  {testResult}
+                </p>
+              ) : null}
+            </Card>
+
+            <Card className="p-5">
+              <h2 className="font-semibold">Available models</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Only models allowed by the backend&apos;s server-side allowlist appear here.
+              </p>
+              {models.length === 0 ? (
+                <p className="mt-3 text-sm text-slate-500">No allowed model discovered.</p>
+              ) : (
+                <ul className="mt-3 flex flex-wrap gap-2">
+                  {models.map((model) => (
+                    <li key={model} className="rounded-full bg-slate-100 px-2 py-1 text-xs">
+                      {model}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+
+            <Card className="p-5">
+              <h2 className="font-semibold">Provider registry</h2>
+              <p className="mt-1 text-sm text-slate-500">{registry?.note}</p>
+              <ul className="mt-4 divide-y divide-slate-100">
+                {registry?.providers.map((provider) => (
+                  <li key={provider.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium">{provider.name}</p>
+                        {provider.enabled ? <Badge tone="green">active</Badge> : null}
+                        {provider.requires_key ? <Badge tone="amber">key required</Badge> : null}
+                        {provider.free ? <Badge tone="indigo">free tier</Badge> : null}
+                      </div>
+                      <p className="mt-1 max-w-xl text-xs text-slate-500">{provider.privacy}</p>
+                    </div>
+                    <a
+                      href={provider.docs}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="text-xs font-medium text-indigo-700 hover:underline"
+                    >
+                      Official docs
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </div>
+
+          <div className="space-y-6">
+            <Card className="p-5">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                <h2 className="font-semibold">Configuration rules</h2>
+              </div>
+              <ul className="mt-3 space-y-2 text-sm text-slate-600">
+                <li>Local Ollama is the default and expected provider.</li>
+                <li>Hosted providers are opt-in through Render or local secrets.</li>
+                <li>No paid provider is selected automatically.</li>
+                <li>API keys are never sent to the browser.</li>
+                <li>Resume text is not stored in usage-log content by default.</li>
+              </ul>
+              <p className="mt-4 rounded-lg bg-slate-50 p-3 font-mono text-xs text-slate-600">
+                AI_PROVIDER=ollama
+                <br />
+                AI_BASE_URL=http://127.0.0.1:11434/v1
+                <br />
+                AI_MODEL=qwen2.5:3b
+                <br />
+                AI_TIMEOUT_SECONDS=300
+              </p>
+              <p className="mt-2 text-xs text-slate-500">
+                Set these in Render&apos;s environment for a hosted backend. A Render
+                container cannot reach your home computer at 127.0.0.1.
+              </p>
+            </Card>
+
+            <Card className="p-5">
+              <h2 className="font-semibold">Backend connection</h2>
+              <p className="mt-2 break-all rounded-lg bg-slate-50 p-3 font-mono text-xs text-slate-700">
+                {apiBaseLabel()}
+              </p>
+              <p className="mt-2 text-sm text-slate-500">
+                If this says “Not configured”, set{" "}
+                <code className="rounded bg-slate-100 px-1">NEXT_PUBLIC_API_URL</code> in
+                the frontend hosting environment and redeploy.
+              </p>
+            </Card>
+
+            <Card className="p-5">
+              <h2 className="font-semibold">Chrome extension</h2>
+              <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm text-slate-600">
+                <li>Run <code>npm run build</code> in <code>apps/extension</code>.</li>
+                <li>Open <code>chrome://extensions</code> and enable Developer mode.</li>
+                <li>Choose “Load unpacked” and select <code>apps/extension/dist</code>.</li>
+                <li>Set the backend URL in the extension settings.</li>
+                <li>Review every field before submitting; the extension pauses before final submit.</li>
+              </ol>
+            </Card>
+
+            <Card className="p-5">
+              <div className="flex items-center gap-2">
+                <CircleSlash className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                <h2 className="font-semibold">Known limitations</h2>
+              </div>
+              <ul className="mt-2 space-y-1 text-xs text-slate-500">
+                <li>Arbeitnow is Europe-heavy; Remotive lists remote roles only.</li>
+                <li>Adzuna requires a free developer key.</li>
+                <li>Salary and experience remain “Not provided” when the source omits them.</li>
+                <li>ATS autofill is tested against fixtures, not every live vendor.</li>
+              </ul>
+            </Card>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

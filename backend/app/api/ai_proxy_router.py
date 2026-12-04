@@ -16,7 +16,8 @@ import httpx
 
 from ..config import settings
 from ..core.dependency import get_current_user
-from ..services.ai import AIUnavailableError, ollama_chat
+from ..services import ai_providers
+from ..services.ai import AIUnavailableError, chat as ai_chat, ollama_chat
 
 router = APIRouter(tags=["AI Proxy"])
 logger = logging.getLogger(__name__)
@@ -39,6 +40,15 @@ class ChatCompletionRequest(BaseModel):
     max_tokens: int = Field(default=1024, ge=1, le=8192)
     temperature: float = Field(default=0.3, ge=0.0, le=2.0, allow_inf_nan=False)
     stream: Literal[False] = False
+
+
+class AITestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(
+        default="Reply with exactly: JobPilot AI connected",
+        min_length=1,
+        max_length=500,
+    )
 
 
 def _validate_trusted_destination() -> None:
@@ -115,6 +125,73 @@ async def proxy_ollama_models(current: dict = Depends(get_current_user)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI model discovery is temporarily unavailable",
         ) from None
+
+
+@router.get("/providers")
+async def provider_registry(current: dict = Depends(get_current_user)):
+    """Return provider metadata and the active configuration (never the key)."""
+    del current
+    return ai_providers.registry()
+
+
+@router.get("/status")
+async def provider_status(current: dict = Depends(get_current_user)):
+    """Connectivity status without sending any prompt or exposing credentials."""
+    del current
+    _validate_trusted_destination()
+    status_info = ai_providers.current_status()
+    try:
+        from ..services.ai import health as ai_health
+
+        health = await ai_health()
+        status_info.update(
+            {
+                "reachable": True,
+                "model_available": health.get("model_available", False),
+                "models": health.get("models", []),
+                "latency_seconds": health.get("latency_seconds"),
+            }
+        )
+    except Exception as exc:  # noqa: BLE001 - status endpoint must not 500
+        status_info.update(
+            {
+                "reachable": False,
+                "model_available": False,
+                "models": [],
+                "error": f"provider unavailable ({type(exc).__name__})",
+            }
+        )
+    return status_info
+
+
+@router.post("/test")
+async def test_provider(
+    payload: AITestRequest,
+    current: dict = Depends(get_current_user),
+):
+    """Run one tiny completion through the configured provider.
+
+    This is a real network/inference call; it is never faked.  It returns no
+    credentials and is deliberately rate-limited only by the provider itself.
+    """
+    del current
+    _validate_trusted_destination()
+    try:
+        text = await ai_chat(
+            [{"role": "user", "content": payload.prompt}],
+            model=settings.AI_MODEL,
+            max_tokens=64,
+        )
+    except AIUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from None
+    return {
+        "provider": settings.AI_PROVIDER,
+        "model": settings.AI_MODEL,
+        "content": text,
+    }
 
 
 @router.post("/chat/completions")

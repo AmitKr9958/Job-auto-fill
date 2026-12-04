@@ -1,5 +1,5 @@
 """WorkExperience & Education schemas."""
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 
@@ -38,8 +38,8 @@ class WorkExperienceRead(BaseModel):
     company: str
     designation: str
     location: Optional[str] = None
-    start_date: Optional[str] = None
-    end_date: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
     current: bool = False
     responsibilities: Optional[str] = None
     achievements: Optional[str] = None
@@ -79,8 +79,8 @@ class EducationRead(BaseModel):
     school: str
     degree: str
     field_of_study: Optional[str] = None
-    start_date: Optional[str] = None
-    end_date: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
     gpa: Optional[float] = None
     description: Optional[str] = None
     is_ged_or_hsd: bool = False

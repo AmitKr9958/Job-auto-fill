@@ -59,3 +59,16 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return {"user": user, "user_id": user.id}
+
+
+def require_admin(
+    current: dict = Depends(get_current_user),
+) -> Dict:
+    """Require an administrative role for platform-wide write operations."""
+    role = (current["user"].role or "").lower()
+    if role not in {"admin", "superadmin"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator role required",
+        )
+    return current

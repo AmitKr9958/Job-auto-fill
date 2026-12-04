@@ -29,6 +29,7 @@ jobs:
       SECRET_KEY: ci-only-not-a-production-secret-please-never-use-in-prod
       ENVIRONMENT: test
       CREATE_ALL_ON_START: "false"
+      RUN_POSTGRES_TESTS: "1"
     services:
       postgres:
         image: postgres:16
@@ -159,7 +160,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install extension dependencies
-        run: npm install --no-audit --no-fund --package-lock=false
+        run: npm ci --no-audit --no-fund
       - name: Build Chrome extension
         run: npm run build
       - name: Verify packaged MV3 assets

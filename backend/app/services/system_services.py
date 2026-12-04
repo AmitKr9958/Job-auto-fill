@@ -17,6 +17,13 @@ def application_list_by_user(db: Session, user_id: int, page: int = 1, page_size
     return q.offset((page - 1) * page_size).limit(page_size).all(), total
 
 
+def application_get_by_id(db: Session, user_id: int, application_id: int) -> Optional[models.Application]:
+    return db.query(models.Application).filter(
+        models.Application.user_id == user_id,
+        models.Application.id == application_id,
+    ).first()
+
+
 def application_get_by_job(db: Session, user_id: int, job_id: int) -> Optional[models.Application]:
     return db.query(models.Application).filter(and_(models.Application.user_id == user_id, models.Application.job_id == job_id)).first()  # noqa: E712
 
@@ -33,14 +40,13 @@ def application_update(db: Session, db_app: models.Application, payload: schemas
     return db_app
 
 
-def application_mark_submitted(db: Session, user_id: int, job_id: int, payload: Dict[str, Any]) -> models.Application:
-    app = application_get_by_job(db, user_id, job_id)
+def application_mark_submitted(db: Session, user_id: int, application_id: int, payload: Dict[str, Any]) -> Optional[models.Application]:
+    app = application_get_by_id(db, user_id, application_id)
     if app is None:
-        app = application_create(db, user_id, schemas.ApplicationCreate(job_id=job_id, **payload))
-    else:
-        for k, v in payload.items():
-            if hasattr(app, k):
-                setattr(app, k, v)
+        return None
+    for key, value in payload.items():
+        if hasattr(app, key):
+            setattr(app, key, value)
     app.status = "Applied"
     app.submission_date = payload.get("submission_date") or app.submission_date
     db.add(app)
@@ -208,8 +214,11 @@ def scheduled_job_create(db: Session, user_id: int, job_type: str, cron_expr: st
     return job
 
 
-def scheduled_job_delete(db: Session, job_id: int) -> bool:
-    job = db.query(models.ScheduledJob).filter(models.ScheduledJob.id == job_id).first()
+def scheduled_job_delete(db: Session, job_id: int, user_id: int) -> bool:
+    job = db.query(models.ScheduledJob).filter(
+        models.ScheduledJob.id == job_id,
+        models.ScheduledJob.user_id == user_id,
+    ).first()
     if job is None:
         return False
     job.is_active = False

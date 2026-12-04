@@ -72,8 +72,22 @@ def create(db: Session, payload: schemas.JobCreate) -> models.Job:
     return job
 
 
-def _to_date(s: Optional[str]) -> Optional[str]:
-    return s
+def _to_date(s: Optional[str]):
+    """Convert an ISO date string from the API into a real ``date`` object.
+
+    SQLAlchemy's Date type rejects strings on SQLite (and drivers differ on
+    PostgreSQL), which previously made discovered jobs impossible to persist.
+    """
+    if s is None or s == "":
+        return None
+    if hasattr(s, "year") and not isinstance(s, str):
+        return s
+    from datetime import date
+
+    try:
+        return date.fromisoformat(str(s)[:10])
+    except ValueError:
+        return None
 
 
 def create_bulk(db: Session, payload: schemas.JobBulkCreate) -> List[models.Job]:

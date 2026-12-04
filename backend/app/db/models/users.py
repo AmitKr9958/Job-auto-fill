@@ -46,6 +46,8 @@ class User(Base, SoftDeleteMixin):
     scheduled_jobs = relationship("ScheduledJob", back_populates="user", cascade="all, delete-orphan")
 
     def change_password(self, plain: str) -> None:
+        from ...core.security import hash_password
+
         self.password_hash = hash_password(plain)
 
     def activate(self) -> None:
