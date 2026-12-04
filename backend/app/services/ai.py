@@ -78,14 +78,32 @@ async def ollama_chat(
 
 
 def _extract_content(body: Dict[str, Any]) -> str:
+    """Extract only user-facing assistant text from an OpenAI-compatible response."""
+    if not isinstance(body, dict):
+        raise AIUnavailableError("AI provider returned an invalid response shape.")
     choices = body.get("choices") or []
-    if not choices:
-        raise AIUnavailableError("Ollama returned an empty response (no choices).")
-    message = choices[0].get("message") or {}
+    if not choices or not isinstance(choices[0], dict):
+        raise AIUnavailableError("AI provider returned no completion choices.")
+    choice = choices[0]
+    message = choice.get("message") or {}
     content = message.get("content")
-    if not content:
-        raise AIUnavailableError("Ollama returned a choice without content.")
-    return content
+    if isinstance(content, str):
+        text = content.strip()
+    elif isinstance(content, list):
+        text = "".join(
+            str(part.get("text") or "")
+            for part in content
+            if isinstance(part, dict)
+        ).strip()
+    else:
+        text = ""
+    if not text:
+        finish_reason = choice.get("finish_reason") or body.get("done_reason")
+        suffix = f" (finish_reason={finish_reason})" if finish_reason else ""
+        raise AIUnavailableError(
+            "AI provider returned no user-facing content" + suffix + "."
+        )
+    return text
 
 
 def _usage_from(body: Dict[str, Any]) -> Dict[str, Any]:
@@ -108,7 +126,8 @@ async def chat(
     max_tokens: int = 1024,
 ) -> str:
     """Send a multi-turn chat to Ollama and return the assistant text."""
-    return await _chat(messages, model=model or _MODEL, max_tokens=max_tokens)
+    body = await _chat(messages, model=model or _MODEL, max_tokens=max_tokens)
+    return _extract_content(body)
 
 
 async def _with_usage(
@@ -192,7 +211,7 @@ async def optimize_resume(
     )
     started = time.monotonic()
     try:
-        result = await _chat(
+        response = await _chat(
             [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": input_text},
@@ -200,6 +219,7 @@ async def optimize_resume(
             model=_MODEL,
             max_tokens=4096,
         )
+        result = _extract_content(response)
         latency = time.monotonic() - started
         sections: Dict[str, Any] = {}
         try:
@@ -285,7 +305,8 @@ async def generate_cover_letter(
     text = _format_cover_letter_prompt(job_title, job_description, company_summary, profile)
     started = time.monotonic()
     try:
-        result = await _chat([{"role": "user", "content": text}], model=_MODEL, max_tokens=2048)
+        response = await _chat([{"role": "user", "content": text}], model=_MODEL, max_tokens=2048)
+        result = _extract_content(response)
         latency = time.monotonic() - started
         await _log_usage(
             "cover_letter_generate", model=_MODEL, prompt_tokens=0,
@@ -320,7 +341,8 @@ async def generate_screening_answers(
     text = _format_screening_prompt(job_title, job_description, profile, questions)
     started = time.monotonic()
     try:
-        result = await _chat([{"role": "user", "content": text}], model=_MODEL, max_tokens=4096)
+        response = await _chat([{"role": "user", "content": text}], model=_MODEL, max_tokens=4096)
+        result = _extract_content(response)
         latency = time.monotonic() - started
         await _log_usage(
             "screening_answers", model=_MODEL, prompt_tokens=0, completion_tokens=0,
@@ -351,7 +373,8 @@ async def explain_match(match_breakdown: Dict[str, Any]) -> str:
     )
     started = time.monotonic()
     try:
-        result = await _chat([{"role": "user", "content": text}], model=_MODEL, max_tokens=1024)
+        response = await _chat([{"role": "user", "content": text}], model=_MODEL, max_tokens=1024)
+        result = _extract_content(response)
         latency = time.monotonic() - started
         await _log_usage("job_match", model=_MODEL, prompt_tokens=0, completion_tokens=0,
                          latency=latency, cost_usd=0.0, input_text=text, output_text=result)
