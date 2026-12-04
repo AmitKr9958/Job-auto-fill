@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
@@ -44,8 +41,10 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
 
 
 @router.post("/refresh", response_model=schemas.Token)
-def refresh_token(refresh: Annotated[str, Depends(lambda: __import__("jose", fromlist=["jwt"]).jwt.decode)],
-                 db: Session = Depends(get_db)):
+def refresh_token(
+    refresh: str = Header(..., alias="X-Refresh-Token"),
+    db: Session = Depends(get_db),
+):
     payload = security.decode_token(refresh)
     if not payload or payload.type != "refresh":
         raise HTTPException(status_code=401, detail="Invalid refresh token")

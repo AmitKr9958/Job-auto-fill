@@ -1,13 +1,16 @@
 """Schemas for job discovery search + filters (advanced job search)."""
 
+from typing import Optional
 
-
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class JobSearch(BaseModel):
-    """Job discovery search + advanced filters (derived from the spec's
-    Search by ... capabilities). Every field is optional."""
+    """Job discovery search + advanced filters.
+
+    Every field is optional so clients can submit only the filters they need.
+    """
+
     keywords: Optional[str] = None
     title: Optional[str] = None
     company: Optional[str] = None
@@ -29,4 +32,3 @@ class JobSearch(BaseModel):
     description_keywords: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
-        pass
