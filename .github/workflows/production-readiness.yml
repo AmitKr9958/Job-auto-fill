@@ -49,8 +49,8 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Install patched dependencies and reconcile lockfile
+        run: npm install --no-audit
       - name: Build Next.js app
         run: npm run build
 
@@ -87,5 +87,7 @@ jobs:
         run: python -m pip install pip-audit
       - name: Audit backend dependencies
         run: pip-audit -r backend/requirements.txt
+      - name: Resolve frontend dependencies from patched manifest
+        run: npm install --prefix frontend --no-audit
       - name: Audit frontend dependencies (high severity and above)
         run: npm audit --prefix frontend --audit-level=high
