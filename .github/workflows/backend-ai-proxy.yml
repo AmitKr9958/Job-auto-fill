@@ -48,7 +48,7 @@ jobs:
 
       - name: Install extension dependencies
         working-directory: apps/extension
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Build Chrome extension
         working-directory: apps/extension
