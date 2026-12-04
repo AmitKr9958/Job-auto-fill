@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useState } from "react";
 import {
   Briefcase, Users, TrendingUp, Target, FileText, LogOut,
   ArrowUpRight, ArrowDownRight, Clock, CheckCircle, XCircle, AlertCircle,
@@ -81,30 +81,15 @@ function StatCard({ label, value, hint, icon: Icon, tone = "default" }: {
 
 // ---------------------------------------------------------------- main
 export default function DashboardPage() {
-  const [stats, setStats] = useState<Stats>({
-    jobsFound: "1,247", jobsMatching: "312", highMatch: "47",
-    applicationsPrepared: "28", applicationsSubmitted: "312",
-    interviews: "14", offers: "3", conversionRate: "42%",
-  });
+  // Do not display fabricated KPIs. Real account analytics are not yet wired to this page.
+  const stats: Stats = {
+    jobsFound: "0", jobsMatching: "0", highMatch: "0",
+    applicationsPrepared: "0", applicationsSubmitted: "0",
+    interviews: "0", offers: "0", conversionRate: "0%",
+  };
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
-
-  const fetchStats = useCallback(async () => {
-    try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ""}/api/v1/health`);
-      const data = await res.json();
-      if (data.database === "ok") {
-        setStats(prev => ({ ...prev, jobsMatching: "312", highMatch: "47", applicationsSubmitted: "312", interviews: "14", offers: "3" }));
-      }
-    } catch { /* offline: keep placeholder */ }
-  }, []);
-
-  useEffect(() => {
-    fetchStats();
-    const iv = setInterval(fetchStats, 30000);
-    return () => clearInterval(iv);
-  }, [fetchStats]);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
@@ -115,20 +100,20 @@ export default function DashboardPage() {
             <span className="uppercase tracking-wide">AI JobPilot</span> Pro
           </div>
           <nav className="flex items-center gap-2">
-            <Link href="#" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
+            <Link href="/" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
               <Briefcase className="h-4 w-4" /> <span>Dashboard</span>
             </Link>
-            <Link href="#" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
+            <Link href="#recommended-jobs" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
               <Search className="h-4 w-4" /> <span>Find Jobs</span>
             </Link>
             <Link href="/resume-studio" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
               <FileText className="h-4 w-4" /> <span>Resume Studio</span>
             </Link>
-            <Link href="#" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
+            <Link href="#application-tracker" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
               <Users className="h-4 w-4" /> <span>Applications</span>
             </Link>
-            <button className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">
-              <LogOut className="h-4 w-4" /> <span>Logout</span>
+            <button type="button" disabled title="Authentication UI is not connected yet" className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-400 opacity-60 cursor-not-allowed">
+              <LogOut className="h-4 w-4" /> <span>Sign-in integration pending</span>
             </button>
           </nav>
         </div>
@@ -137,18 +122,18 @@ export default function DashboardPage() {
       <main className="mx-auto max-w-7xl flex-1 px-4 py-6">
         {/* Stats */}
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
-          <StatCard label="Jobs found" value={stats.jobsFound} hint="updated just now" icon={Briefcase} />
+          <StatCard label="Jobs found" value={stats.jobsFound} hint="no live data yet" icon={Briefcase} />
           <StatCard label="Matching jobs" value={stats.jobsMatching} hint="score ≥ 40%" icon={Target} tone="info" />
           <StatCard label="High match" value={stats.highMatch} hint="score ≥ 70%" icon={Star} tone="success" />
           <StatCard label="Applications" value={stats.applicationsSubmitted} hint="this month" icon={FileText} />
           <StatCard label="Interviews" value={stats.interviews} hint="scheduled" icon={TrendingUp} tone="warning" />
           <StatCard label="Offers" value={stats.offers} hint="closed" icon={Award} tone="success" />
           <StatCard label="Conversion" value={stats.conversionRate} hint="applied → interview" icon={TrendingUp} />
-          <StatCard label="Match avg" value="78%" hint="across shortlist" icon={Target} />
+          <StatCard label="Match avg" value="0%" hint="no scored jobs yet" icon={Target} />
         </section>
 
         {/* Job discovery table */}
-        <section className="mt-6 rounded-xl border border-slate-200 shadow-sm">
+        <section id="recommended-jobs" className="mt-6 rounded-xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <div className="flex items-center gap-2">
               <Briefcase className="h-4 w-4 text-indigo-600" />
@@ -185,8 +170,7 @@ export default function DashboardPage() {
                 {jobs.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                      No jobs found. Run a search from the{" "}
-                      <Link href="#" className="text-indigo-600 underline underline-offset-2">Find Jobs</Link> page.
+                      No real job records are available yet. Connect a permitted job source to populate this list.
                     </td>
                   </tr>
                 )}
@@ -219,13 +203,13 @@ export default function DashboardPage() {
         </section>
 
         {/* Applications list */}
-        <section className="mt-6 rounded-xl border border-slate-200 shadow-sm">
+        <section id="application-tracker" className="mt-6 rounded-xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-indigo-600" />
               <h2 className="text-lg font-semibold text-slate-900">Application Tracker</h2>
             </div>
-            <Link href="#" className="text-sm font-medium text-indigo-600 hover:text-indigo-800">View all →</Link>
+            <Link href="#application-tracker" className="text-sm font-medium text-indigo-600 hover:text-indigo-800">View all →</Link>
           </div>
           <div className="divide-y divide-slate-100">
             {applications.length === 0 && (
@@ -255,9 +239,7 @@ export default function DashboardPage() {
             <h2 className="text-lg font-semibold text-slate-900">AI Insights</h2>
           </div>
           <p className="text-sm text-slate-600">
-            Your strongest job families: <strong>Power BI Lead</strong>, <strong>BI Manager</strong>,{" "}
-            <strong>Microsoft Fabric</strong> roles. Your best-performing resume version was{" "}
-            <span className="font-medium text-slate-900">Resumes v4</span> (78% match). Don't forget — always review AI suggestions before applying. All submissions require human approval.
+            AI insights will appear after real job discovery, matching, and application records are connected. No demo metrics or generated career claims are shown here. All submissions require human approval.
           </p>
         </section>
 
@@ -267,7 +249,7 @@ export default function DashboardPage() {
 
       <footer className="border-t border-slate-200 mt-auto">
         <div className="mx-auto max-w-7xl px-4 py-4 text-center text-xs text-slate-400">
-          AI JobPilot Pro · Built for Power BI / BI professionals · Auto-apply is off by default — human review required before any submission.
+          AI JobPilot Pro · Dashboard metrics remain empty until real account data is connected · Human review is required before any application submission.
         </div>
       </footer>
     </div>

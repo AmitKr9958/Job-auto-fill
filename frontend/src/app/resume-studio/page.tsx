@@ -14,22 +14,24 @@ interface ParsedSection {
 
 export default function ResumeStudioPage() {
   const [sections, setSections] = useState<ParsedSection[]>([
-    { field: "full_name", label: "Full Name", content: "Amit Kumar", editable: true },
-    { field: "email", label: "Email", content: "amit.kr9958@gmail.com", editable: true },
-    { field: "phone", label: "Phone", content: "+91 9958622764", editable: true },
-    { field: "headline", label: "Headline", content: "Power BI Lead | Data Visualization | Dashboard Engineering", editable: true },
-    { field: "summary", label: "Professional Summary", content: "Results-driven Power BI professional with 8+ years of experience in data visualization, dashboard engineering, and data modeling.", editable: true },
-    { field: "skills", label: "Skills", content: "Power BI, DAX, SQL, Data Modeling, Power Query, M Language, Power Automate, Azure, PostgreSQL", editable: true },
-    { field: "experience", label: "Experience", content: "Test Corp — Power BI Developer (2018–Present): Designed dashboards, built 20+ interactive dashboards.", editable: true },
-    { field: "education", label: "Education", content: "Delhi University — B.Sc Computer Science (2014–2017)", editable: true },
-    { field: "certifications", label: "Certifications", content: "Microsoft Certified: Power BI Data Analyst (Microsoft)", editable: true },
+    { field: "full_name", label: "Full Name", content: "", editable: true },
+    { field: "email", label: "Email", content: "", editable: true },
+    { field: "phone", label: "Phone", content: "", editable: true },
+    { field: "headline", label: "Headline", content: "", editable: true },
+    { field: "summary", label: "Professional Summary", content: "", editable: true },
+    { field: "skills", label: "Skills", content: "", editable: true },
+    { field: "experience", label: "Experience", content: "", editable: true },
+    { field: "education", label: "Education", content: "", editable: true },
+    { field: "certifications", label: "Certifications", content: "", editable: true },
   ]);
+  const [uploadMessage, setUploadMessage] = useState<string | null>(null);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    // In a real app, upload via fetch to /api/v1/resumes/upload
-    alert(`File "${file.name}" selected. In production, upload to /api/v1/resumes/upload`);
+    setUploadMessage(
+      `"${file.name}" was selected but not uploaded. The authenticated backend upload integration is not connected yet.`
+    );
     e.target.value = "";
   };
 
@@ -58,7 +60,7 @@ export default function ResumeStudioPage() {
         <div className="border border-slate-200 rounded-xl p-4">
           <h2 className="text-lg font-semibold text-slate-900 mb-3">1. Upload Resume</h2>
           <p className="text-sm text-slate-500 mb-3">
-            Supported formats: PDF, DOCX, TXT. The agent auto-parses your resume into structured sections.
+            The backend parser supports PDF, DOCX and TXT. This page is not yet connected to the authenticated upload API; selected files are not sent or stored.
           </p>
           <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
             <div className="flex flex-col items-center justify-center pt-5 pb-6">
@@ -75,19 +77,23 @@ export default function ResumeStudioPage() {
               className="hidden"
             />
           </label>
+          {uploadMessage && <p role="status" className="mt-3 text-sm text-amber-700">{uploadMessage}</p>}
           <div className="mt-3 flex gap-2">
-            <Link
-              href="#"
+            <button
+              type="button"
+              onClick={() => setSections(prev => prev.map(section => ({ ...section, content: "" })))}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-indigo-600 bg-indigo-50 rounded-md hover:bg-indigo-100"
             >
-              <Plus className="h-3.5 w-3.5" /> New Blank Resume
-            </Link>
-            <Link
-              href="#"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+              <Plus className="h-3.5 w-3.5" /> Clear draft
+            </button>
+            <button
+              type="button"
+              disabled
+              title="Resume templates are not implemented yet"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-400 bg-white border border-slate-200 rounded-md cursor-not-allowed"
             >
-              Templates
-            </Link>
+              Templates (coming soon)
+            </button>
           </div>
         </div>
 
@@ -95,7 +101,7 @@ export default function ResumeStudioPage() {
         <div className="border border-slate-200 rounded-xl p-4">
           <h2 className="text-lg font-semibold text-slate-900 mb-3">2. Edit Profile Sections</h2>
           <p className="text-sm text-slate-500 mb-3">
-            Sections parsed from your uploaded resume. Edit any field — changes apply to all future applications.
+            These are local draft fields only. Changes are not saved to your account or used in applications yet.
           </p>
           <div className="space-y-3">
             {sections.map((sec) => (
@@ -152,7 +158,7 @@ export default function ResumeStudioPage() {
 
       <div className="mt-6 flex justify-between">
         <Link
-          href="#"
+          href="/"
           className="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
         >
           <span className="flex items-center gap-1"><Edit3 className="h-3.5 w-3.5" /> Back to Dashboard</span>
