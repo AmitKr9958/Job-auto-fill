@@ -36,8 +36,8 @@ setup_postgres_test.py
 # Environment configuration (real credentials); keep examples tracked
 .env
 .env.*
-!.env.example
-!**/.env.example
+!backend/.env.example
+!frontend/.env.example
 *.key
 *.pem
 
