@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir --prefix=/install -r /builder/requirements.txt
 # Stage 2: runtime (slim, small)
 FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1
+ENV PYTHONIOENCODING=utf-8
 WORKDIR /app
 COPY --from=builder /install /usr/local
 # Keep both import roots available: runtime entrypoint uses app.*, while

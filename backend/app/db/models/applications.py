@@ -16,7 +16,7 @@ class Application(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    job_id = Column(Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    job_id = Column(Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True)
     resume_filename = Column(String(512), nullable=True, index=True)
     application_url = Column(String(2048), nullable=True)  # submission page URL
     confirmation_id = Column(String(255), nullable=True, index=True)

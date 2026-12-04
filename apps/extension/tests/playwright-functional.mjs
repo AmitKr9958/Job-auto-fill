@@ -45,7 +45,10 @@ try {
 }
 
 const logTxt = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '';
-let EXT_ID = logTxt.match(/chrome-extension:\/\/([a-p]{32})\/background\.js/)?.[1] || null;
+let EXT_ID =
+  process.env.JOBPILOT_EXT_ID ||
+  logTxt.match(/chrome-extension:\/\/([a-p]{32})\/background\.js/)?.[1] ||
+  null;
 for (let attempt = 0; !EXT_ID && attempt < 20; attempt++) {
   const worker = ctx.serviceWorkers?.().find((item) => item.url().startsWith('chrome-extension://'));
   if (worker) EXT_ID = worker.url().match(/chrome-extension:\/\/([a-p]{32})\//)?.[1] || null;
@@ -108,15 +111,21 @@ console.log(`Extension ID: ${EXT_ID || 'NOT FOUND'}\n`);
 try {
   const targets = await browser.contexts()[0].pages();
   const swLog = /Background service worker loaded/.test(logTxt);
+  // Chrome's stderr does not always contain extension console output.  Treat a
+  // live service-worker target for this extension as equivalent proof, and
+  // never fabricate the log line.
+  const swLive = (ctx.serviceWorkers?.() || []).some((worker) =>
+    worker.url().startsWith(`chrome-extension://${EXT_ID}/`),
+  );
   const p = await openExtPage('popup.html');
   const runtime = await p.evaluate(() => ({ id: chrome.runtime?.id, manifest: chrome.runtime?.getManifest?.() }));
   await p.close();
-  const ok = !!EXT_ID && swLog && runtime.id === EXT_ID && runtime.manifest?.manifest_version === 3;
+  const ok = !!EXT_ID && (swLog || swLive) && runtime.id === EXT_ID && runtime.manifest?.manifest_version === 3;
   record({
     name: 'Manifest + service worker startup', environment: ENV,
     action: 'Read CDP log for SW startup; open popup; query chrome.runtime.getManifest()',
     expected: 'MV3 manifest, extension id present, SW logged startup',
-    actual: `id=${EXT_ID}, swLog=${swLog}, MV=${runtime.manifest?.manifest_version}`,
+    actual: `id=${EXT_ID}, swLog=${swLog}, swLive=${swLive}, MV=${runtime.manifest?.manifest_version}`,
     status: ok ? 'PASS' : 'FAIL',
     evidence: `manifest name=${runtime.manifest?.name}`,
   });

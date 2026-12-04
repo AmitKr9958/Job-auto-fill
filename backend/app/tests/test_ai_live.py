@@ -59,9 +59,9 @@ def test_real_cover_letter_is_generated():
                 "stakeholders in a BFSI environment. Requires 7+ years BI experience."
             ),
             profile={
-                "full_name": "Amit Kumar",
+                "full_name": "Taylor Example",
                 "headline": "Senior Power BI Developer",
-                "location": "Gurugram",
+                "location": "Sample City",
                 "relevant_experience_years": 7,
                 "skills": ["Power BI", "DAX", "SQL"],
             },

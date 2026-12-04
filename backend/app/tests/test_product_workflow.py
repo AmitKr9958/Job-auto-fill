@@ -144,14 +144,27 @@ def test_profile_skill_resume_and_application_journey(workflow_client, test_db):
     assert analytics.status_code == 200, analytics.text
     assert analytics.json()["applications"]["total"] == 1
 
-    # A second account cannot read or update the first account's application.
+    # A second account can independently match and track the same job.
     other_token = _register(client, "other@example.com")
     other_headers = _headers(other_token)
+    other_match = client.get(f"/api/v1/jobs/{job_id}/match", headers=other_headers)
+    assert other_match.status_code == 200, other_match.text
+    assert other_match.json()["user_id"] != body["user_id"]
+
+    other_application = client.post(
+        "/api/v1/applications",
+        headers=other_headers,
+        json={"job_id": job_id, "status": "Review Required"},
+    )
+    assert other_application.status_code == 201, other_application.text
+    assert other_application.json()["id"] != app_id
+
+    # A second account cannot read the first account's application.
     forbidden = client.get(f"/api/v1/applications/{app_id}", headers=other_headers)
     assert forbidden.status_code == 404
     other_list = client.get("/api/v1/applications", headers=other_headers)
     assert other_list.status_code == 200
-    assert other_list.json()["total"] == 0
+    assert other_list.json()["total"] == 1
 
 
 @pytest.mark.asyncio

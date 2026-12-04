@@ -37,7 +37,7 @@ export default function SignupPage() {
     try {
       const session = await registerRequest(email.trim(), password, fullName.trim());
       auth.signIn(session.access_token, session.user);
-      router.replace("/resume");
+      router.replace("/overview");
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Account creation failed.");
     } finally {
