@@ -28,6 +28,7 @@ services:
         sync: false
       - key: SCHEDULER_ENABLED
         value: "false"
+      # Enter a JSON array, e.g. ["https://your-frontend.example"].
       - key: BACKEND_CORS_ORIGINS
         sync: false
       - key: AI_PROVIDER

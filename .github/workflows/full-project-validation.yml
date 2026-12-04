@@ -99,7 +99,7 @@ jobs:
             -e SECRET_KEY="ci-only-not-a-production-secret" \
             -e ENVIRONMENT="test" \
             -e CREATE_ALL_ON_START="false" \
-            -e BACKEND_CORS_ORIGINS="http://localhost:3000" \
+            -e BACKEND_CORS_ORIGINS='["http://localhost:3000"]' \
             -e AI_PROVIDER="ollama" \
             -e AI_BASE_URL="http://127.0.0.1:11434/v1" \
             -e AI_MODEL="qwen2.5:3b" \
@@ -162,14 +162,22 @@ jobs:
         run: npm install --no-audit --no-fund --package-lock=false
       - name: Build Chrome extension
         run: npm run build
+      - name: Verify packaged MV3 assets
+        run: |
+          for file in manifest.json background.js content.js popup.js popup.html side_panel.js side_panel.html ai-settings.js dashboard.js; do
+            test -f "dist/$file" || { echo "Missing dist/$file"; exit 1; }
+          done
       - name: Set up Python for extension fixtures
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install Google Chrome Stable
-        uses: browser-actions/setup-chrome@v1
-        with:
-          chrome-version: stable
+      - name: Install official Chrome for Testing
+        run: |
+          npx --yes @puppeteer/browsers install chrome@stable --path /tmp/chrome-for-testing
+          CHROME_BIN="$(find /tmp/chrome-for-testing -type f -name chrome -perm -u+x | head -n 1)"
+          test -x "$CHROME_BIN"
+          echo "CHROME_BIN=$CHROME_BIN" >> "$GITHUB_ENV"
+          "$CHROME_BIN" --version
       - name: Start extension fixture servers
         run: |
           python3 tests/server.py 8765 >/tmp/jobpilot-fixtures.log 2>&1 &

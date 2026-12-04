@@ -86,6 +86,31 @@ for (let i = 0; i < names.length; i++) {
   console.log(`Built ${name}.js`);
 }
 
+// Vite's public-directory copy can be skipped by repeated configFile:false builds.
+// Copy the manifest and HTML entry pages explicitly after all bundle builds.
+fs.cpSync(path.resolve(__dirname, "public"), distDir, { recursive: true, force: true });
+
+const manifestPath = path.join(distDir, "manifest.json");
+if (!fs.existsSync(manifestPath)) throw new Error("Production manifest.json was not copied to dist/");
+const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+const requiredPaths = [
+  "background.js",
+  "content.js",
+  "popup.js",
+  "side_panel.js",
+  "ai-settings.js",
+  "dashboard.js",
+  manifest.background?.service_worker,
+  manifest.action?.default_popup,
+  manifest.side_panel?.default_path,
+  ...(manifest.content_scripts || []).flatMap((item) => item.js || []),
+].filter(Boolean);
+for (const relativePath of new Set(requiredPaths)) {
+  if (!fs.existsSync(path.join(distDir, relativePath))) {
+    throw new Error(`Required MV3 extension asset missing from dist/: ${relativePath}`);
+  }
+}
+
 // Development-only HTML stubs inherited from public/ are not part of the MV3 extension.
 for (const stale of ["background.html", "content.html"]) {
   const stalePath = path.join(distDir, stale);
