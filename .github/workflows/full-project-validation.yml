@@ -162,6 +162,51 @@ jobs:
         run: npm install --no-audit --no-fund --package-lock=false
       - name: Build Chrome extension
         run: npm run build
+      - name: Set up Python for extension fixtures
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Google Chrome Stable
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: Start extension fixture servers
+        run: |
+          python3 tests/server.py 8765 >/tmp/jobpilot-fixtures.log 2>&1 &
+          echo $! >/tmp/jobpilot-fixture.pid
+          python3 tests/mock_backend.py >/tmp/jobpilot-mock-backend.log 2>&1 &
+          echo $! >/tmp/jobpilot-mock-backend.pid
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent --connect-timeout 1 --max-time 2 http://127.0.0.1:8765/greenhouse.html >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/jobpilot-fixtures.log
+          exit 1
+      - name: Launch Chrome with unpacked MV3 extension
+        run: bash tests/launch_chrome_cdp.sh
+      - name: Run Chrome functional extension acceptance
+        env:
+          CHROME_CDP_URL: http://127.0.0.1:9224
+          CHROME_LAUNCH_LOG: /tmp/jobpilot-chrome.log
+          CHROME_E2E_REPORT: /tmp/jobpilot-chrome-e2e.json
+        run: node tests/playwright-functional.mjs
+      - name: Upload Chrome extension acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-extension-e2e-evidence
+          path: |
+            /tmp/jobpilot-chrome-e2e.json
+            /tmp/jobpilot-chrome.log
+            /tmp/jobpilot-fixtures.log
+            /tmp/jobpilot-mock-backend.log
+          if-no-files-found: warn
+      - name: Stop Chrome and fixture processes
+        if: always()
+        run: |
+          for pidfile in /tmp/jobpilot-chrome.pid /tmp/jobpilot-xvfb.pid /tmp/jobpilot-fixture.pid /tmp/jobpilot-mock-backend.pid; do
+            if [ -f "$pidfile" ]; then kill "$(cat "$pidfile")" 2>/dev/null || true; fi
+          done
 
   security-audit:
     name: Dependency security audit (informational)

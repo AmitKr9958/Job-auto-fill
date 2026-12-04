@@ -132,7 +132,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case "JOBPILOT_WORKFLOW_AUTHORIZE_SUBMIT":
-      handleAuthorizeSubmit(sendResponse);
+      handleAuthorizeSubmit(message, sender, sendResponse);
       return true;
 
     // ── AI Model Manager ──────────────────────────────────────────────────
@@ -508,12 +508,26 @@ async function handleWorkflowSave(message: any, sendResponse: (response: any) =>
   }
 }
 
-async function handleAuthorizeSubmit(sendResponse: (response: any) => void) {
+async function handleAuthorizeSubmit(
+  message: any,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response: any) => void,
+) {
+  const extensionPage = sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`) === true;
+  if (message?.authorized !== true || !extensionPage) {
+    sendResponse({
+      type: "SUBMIT_AUTHORIZATION_DENIED",
+      success: false,
+      authorized: false,
+      error: "Final submission requires explicit approval from the JobPilot extension UI.",
+    });
+    return;
+  }
   try {
     await authorizeFinalSubmit();
-    sendResponse({ type: "SUBMIT_AUTHORIZED", success: true });
+    sendResponse({ type: "SUBMIT_AUTHORIZED", success: true, authorized: true });
   } catch (error) {
-    sendResponse({ type: "ERROR", success: false, error: String(error) });
+    sendResponse({ type: "ERROR", success: false, authorized: false, error: String(error) });
   }
 }
 

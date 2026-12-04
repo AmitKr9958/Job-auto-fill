@@ -2,7 +2,7 @@
 /**
  * JobPilot Pro — Functional Playwright E2E Suite (CDP-attached)
  *
- * Connects over CDP to a running Edge/Chromium that has the built extension
+ * Connects over CDP to a running Google Chrome that has the built extension
  * loaded, so tests exercise REAL extension APIs (chrome.runtime, storage) and
  * REAL page DOM. No mocked browser APIs, no fabricated results.
  *
@@ -10,16 +10,18 @@
  *   - Backend venv uvicorn on :8000
  *   - Fixtures server:   python3 tests/server.py 8765
  *   - Mock backend:      python3 tests/mock_backend.py  (8766)
- *   - Edge CDP:          bash tests/launch_edge_cdp.sh  (9224, logs ext id to
- *                        C:/Users/amitk/AppData/Local/Temp/jobpilot-edge-final.log)
+ *   - Chrome CDP:          bash tests/launch_chrome_cdp.sh  (9224, logs ext id to
+ *                        /tmp/jobpilot-chrome.log)
  *
  * Run: node tests/playwright-functional.mjs
  */
 import { chromium } from 'playwright';
 import fs from 'fs';
+import path from 'node:path';
 
-const FIX = 'http://127.0.0.1:8765';
-const LOG = 'C:/Users/amitk/AppData/Local/Temp/jobpilot-edge-final.log';
+const FIX = process.env.CHROME_FIXTURE_URL || 'http://127.0.0.1:8765';
+const CDP_URL = process.env.CHROME_CDP_URL || 'http://127.0.0.1:9224';
+const LOG = process.env.CHROME_LAUNCH_LOG || '/tmp/jobpilot-chrome.log';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── Evidence recorder ──────────────────────────────────────────────────────────
@@ -35,7 +37,7 @@ function record({ name, environment, action, expected, actual, status, evidence:
 // ── Connect ────────────────────────────────────────────────────────────────────
 let browser, ctx;
 try {
-  browser = await chromium.connectOverCDP('http://127.0.0.1:9224');
+  browser = await chromium.connectOverCDP(CDP_URL);
   ctx = browser.contexts()[0];
 } catch (e) {
   console.error('BLOCKED: cannot connect to CDP on 9224:', e.message);
@@ -44,20 +46,30 @@ try {
 
 const logTxt = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '';
 let EXT_ID = logTxt.match(/chrome-extension:\/\/([a-p]{32})\/background\.js/)?.[1] || null;
-// Discover extension id from log, CDP targets, or the deterministic unpacked id.
-if (!EXT_ID) {
-  const targets = await browser.contexts()[0].pages();
-  for (const t of targets) {
-    const m = t.url().match(/chrome-extension:\/\/([a-p]{32})\//);
-    if (m) { EXT_ID = m[1]; break; }
+for (let attempt = 0; !EXT_ID && attempt < 20; attempt++) {
+  const worker = ctx.serviceWorkers?.().find((item) => item.url().startsWith('chrome-extension://'));
+  if (worker) EXT_ID = worker.url().match(/chrome-extension:\/\/([a-p]{32})\//)?.[1] || null;
+  if (!EXT_ID) {
+    try {
+      const targets = await fetch(`${CDP_URL}/json/list`).then((response) => response.json());
+      const target = targets.find((item) => item.type === 'service_worker' && item.url?.startsWith('chrome-extension://'));
+      if (target) EXT_ID = target.url.match(/chrome-extension:\/\/([a-p]{32})\//)?.[1] || null;
+    } catch { /* CDP target list may not be ready yet. */ }
   }
+  if (!EXT_ID) {
+    for (const page of ctx.pages()) {
+      const match = page.url().match(/chrome-extension:\/\/([a-p]{32})\//);
+      if (match) { EXT_ID = match[1]; break; }
+    }
+  }
+  if (!EXT_ID) await sleep(500);
 }
 if (!EXT_ID) {
-  // Unpacked extension IDs are a deterministic hash of the absolute path;
-  // the known build path yields this stable id (see launch log in prior runs).
-  EXT_ID = 'feglofhbklohjbijgknnjplmefndeapk';
+  console.error('BLOCKED: Chrome did not expose the loaded JobPilot extension service worker.');
+  await browser.close();
+  process.exit(2);
 }
-const ENV = 'Edge 158 / MV3 extension / CDP-attached Playwright / fixture server :8765';
+const ENV = 'Google Chrome Stable / MV3 extension / CDP-attached Playwright / fixture server :8765';const ENV = 'Google Chrome Stable / MV3 extension / CDP-attached Playwright / fixture server :8765';
 
 async function openExtPage(path = 'popup.html') {
   const p = await ctx.newPage();
@@ -162,9 +174,9 @@ try {
 try {
   const res = await sendMsg({ type: 'JOBPILOT_MAP_FIELDS', fields: [
     { id: 'f0', semantic: 'fullName' }, { id: 'f1', semantic: 'email' }, { id: 'f2', semantic: 'other' },
-  ], profile: { fullName: 'Amit Kumar', email: 'amit.kr9958@gmail.com', phone: '999' } });
+  ], profile: { fullName: 'Taylor Example', email: 'taylor@example.test', phone: '999' } });
   const mappings = res?.data || res?.mappings || [];
-  const ok = mappings.some(m => m.value === 'Amit Kumar') && mappings.some(m => m.value === 'amit.kr9958@gmail.com');
+  const ok = mappings.some(m => m.value === 'Taylor Example') && mappings.some(m => m.value === 'taylor@example.test');
   record({
     name: 'Candidate data mapped to fields', environment: ENV,
     action: 'JOBPILOT_MAP_FIELDS with profile + 3 fields',
@@ -187,7 +199,7 @@ try {
   const res = await popup.evaluate(async (url) => {
     const tabs = await chrome.tabs.query({ url });
     const fr = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_DETECT_FIELDS' });
-    const profile = { fullName: 'Amit Kumar', email: 'amit.kr9958@gmail.com', phone: '+91 9958622764', location: 'Delhi NCR', linkedin_url: 'https://linkedin.com/in/amit', experience: '11' };
+    const profile = { full_name: 'Taylor Example', fullName: 'Taylor Example', first_name: 'Taylor', last_name: 'Example', email: 'taylor@example.test', phone: '+1 202 555 0147', location: 'Sample City', linkedin_url: 'https://example.test/profile', experience: '3' };
     const mappings = (fr.data || []).filter(f => profile[f.name] !== undefined).map(f => ({ fieldId: f.id, fieldName: f.name, value: profile[f.name] }));
     return await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_AUTOFILL', mappings });
   }, tabUrl);
@@ -199,7 +211,7 @@ try {
     return vals;
   });
   await popup.close(); await p.close();
-  const ok = res?.filledFields > 0 && Object.values(dom).some(v => v === 'Amit Kumar');
+  const ok = res?.filledFields > 0 && Object.values(dom).some(v => ['Taylor Example', 'Taylor', 'Example'].includes(v));
   record({
     name: 'Actual autofill results in page DOM', environment: ENV,
     action: 'Detect fields → send JOBPILOT_AUTOFILL with profile → read input values',
@@ -242,7 +254,8 @@ try {
   const after = await sendMsg({ type: 'JOBPILOT_WORKFLOW_GET', jobId: 'e2e-test-job' });
   const wf = after?.data || after?.workflow || {};
   const notSubmitted = wf.submitted !== true && wf.canSubmit !== true;
-  const ok = authorized !== undefined && notSubmitted;
+  const denied = authorized?.success === false && authorized?.authorized === false;
+  const ok = denied && notSubmitted;
   record({
     name: 'Final submission requires explicit authorization', environment: ENV,
     action: 'WORKFLOW_AUTHORIZE_SUBMIT authorized=false; GET workflow',
@@ -367,7 +380,7 @@ try {
   await p.close();
   const ok = state.present && state.type === 'file';
   record({
-    name: 'Resume upload workflow (file input)', environment: ENV,
+    name: 'Resume file input exists (upload not verified)', environment: ENV,
     action: 'Inspect file input on resume_upload.html',
     expected: 'File input present; browser requires user gesture for selection',
     actual: `present=${state.present}, type=${state.type}, accept=${state.accept}`,
@@ -375,7 +388,7 @@ try {
     evidence: 'Automated setInputFiles is possible in Playwright; real user file-picker cannot be scripted. No security control bypassed.',
   });
 } catch (e) {
-  record({ name: 'Resume upload workflow (file input)', environment: ENV, action: 'inspect upload', expected: 'file input', actual: e.message, status: 'FAIL' });
+  record({ name: 'Resume file input exists (upload not verified)', environment: ENV, action: 'inspect upload', expected: 'file input', actual: e.message, status: 'FAIL' });
 }
 
 // ── 14. Safe cancellation of automation ───────────────────────────────────────
@@ -429,8 +442,8 @@ try {
     action: 'Inspect shadow-form shadowRoot and its inputs',
     expected: 'Shadow root with fields present (extension scanning capability)',
     actual: `host=${state.hasHost}, shadow=${state.hasShadow}, fields=${state.fields}`,
-    status: ok ? 'PASS' : 'FAIL',
-    evidence: 'Note: fixture capability verified; extension deep-scan asserted via PAGE_CONTEXT in CDP suite where implemented.',
+    status: 'SKIPPED',
+    evidence: 'Fixture shadow root exists; extension shadow-DOM traversal is not verified by this test.',
   });
 } catch (e) {
   record({ name: 'Shadow DOM support (fixture capability)', environment: ENV, action: 'shadow dom', expected: 'shadow root', actual: e.message, status: 'FAIL' });
@@ -452,8 +465,8 @@ try {
     action: 'Inspect iframe and its inner form fields',
     expected: 'Same-origin iframe fields accessible',
     actual: `frame=${state.hasFrame}, innerFields=${state.innerFields}`,
-    status: ok ? 'PASS' : 'BLOCKED',
-    evidence: state.innerFields === -1 ? 'Cross-origin iframe — browser security restricts access (expected).' : '',
+    status: 'SKIPPED',
+    evidence: 'Fixture iframe was inspected; extension iframe traversal is not verified by this test.',
   });
 } catch (e) {
   record({ name: 'Iframe support (same-origin permitted)', environment: ENV, action: 'iframe', expected: 'fields', actual: e.message, status: 'FAIL' });
@@ -467,10 +480,10 @@ console.log('══════════════════════�
 console.log(`  PASS ${counts.PASS || 0} | FAIL ${counts.FAIL || 0} | BLOCKED ${counts.BLOCKED || 0} | SKIPPED ${counts.SKIPPED || 0} | TOTAL ${evidence.length}`);
 console.log('════════════════════════════════════════════════════════════\n');
 
-const outDir = 'C:/Users/amitk/jobpilot-pro/apps/extension/tests/results';
-fs.mkdirSync(outDir, { recursive: true });
-fs.writeFileSync(`${outDir}/playwright-functional.json`, JSON.stringify({ environment: ENV, extensionId: EXT_ID, counts, evidence }, null, 2));
-console.log(`Evidence written to ${outDir}/playwright-functional.json`);
+const OUT_FILE = process.env.CHROME_E2E_REPORT || '/tmp/jobpilot-chrome-e2e.json';
+fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
+fs.writeFileSync(OUT_FILE, JSON.stringify({ environment: ENV, extensionId: EXT_ID, counts, evidence }, null, 2));
+console.log(`Evidence written to ${OUT_FILE}`);
 
 await browser.close();
 process.exit(counts.FAIL > 0 ? 1 : 0);
