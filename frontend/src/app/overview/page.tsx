@@ -66,6 +66,7 @@ interface Profile {
 interface AIStatus {
   provider: string;
   model: string;
+  configured?: boolean;
   reachable: boolean;
   model_available: boolean;
   is_local: boolean;
@@ -258,7 +259,11 @@ export default function OverviewPage() {
                     <h2 className="font-semibold">AI connection</h2>
                   </div>
                   <Badge tone={ai?.reachable ? "green" : "amber"}>
-                    {ai?.reachable ? "reachable" : "not reachable"}
+                    {ai?.configured === false
+                      ? "not configured"
+                      : ai?.reachable
+                        ? "reachable"
+                        : "not reachable"}
                   </Badge>
                 </div>
                 <dl className="mt-3 space-y-2 text-sm">

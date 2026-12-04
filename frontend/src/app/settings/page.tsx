@@ -55,6 +55,7 @@ interface Registry {
 interface Status {
   provider: string;
   model: string;
+  configured?: boolean;
   reachable: boolean;
   model_available: boolean;
   is_local: boolean;
@@ -146,7 +147,11 @@ export default function SettingsPage() {
                   <h2 className="font-semibold">Active provider</h2>
                 </div>
                 <Badge tone={status?.reachable ? "green" : "amber"}>
-                  {status?.reachable ? "reachable" : "not reachable"}
+                  {status?.configured === false
+                    ? "not configured"
+                    : status?.reachable
+                      ? "reachable"
+                      : "not reachable"}
                 </Badge>
               </div>
               <dl className="mt-4 grid gap-3 sm:grid-cols-2">

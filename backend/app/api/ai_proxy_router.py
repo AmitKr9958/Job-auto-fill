@@ -138,8 +138,24 @@ async def provider_registry(current: dict = Depends(get_current_user)):
 async def provider_status(current: dict = Depends(get_current_user)):
     """Connectivity status without sending any prompt or exposing credentials."""
     del current
-    _validate_trusted_destination()
     status_info = ai_providers.current_status()
+    try:
+        _validate_trusted_destination()
+    except HTTPException as exc:
+        # Status is a diagnostic surface: return 200 with an explicit
+        # not-configured state instead of making the UI look like the whole
+        # backend is down.
+        status_info.update(
+            {
+                "configured": False,
+                "reachable": False,
+                "model_available": False,
+                "models": [],
+                "error": str(exc.detail),
+            }
+        )
+        return status_info
+    status_info["configured"] = True
     try:
         from ..services.ai import health as ai_health
 
