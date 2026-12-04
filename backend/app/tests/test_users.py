@@ -5,7 +5,7 @@ import datetime
 from datetime import timedelta
 
 import pytest
-from jose import jwt as jose_jwt
+import jwt as test_jwt
 
 from backend.app import models
 from backend.app.core import security as auth_security
@@ -170,7 +170,7 @@ class TestJWTSecurity:
             "type": "access",
             "exp": now + datetime.timedelta(minutes=30),
         }
-        token = jose_jwt.encode(payload, "wrong-secret", algorithm="HS256")
+        token = test_jwt.encode(payload, "wrong-secret", algorithm="HS256")
         resp = client.get(
             "/api/v1/users/me",
             headers={"Authorization": f"Bearer {token}"},
@@ -190,7 +190,7 @@ class TestJWTSecurity:
             "type": "access",
             "exp": now + datetime.timedelta(minutes=30),
         }
-        token = jose_jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+        token = test_jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
         resp = client.get(
             "/api/v1/users/me",
             headers={"Authorization": f"Bearer {token}"},
