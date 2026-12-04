@@ -63,7 +63,7 @@ def _register_and_token(test_db, email="proxy@example.com", active=True):
 
 def _payload(**overrides):
     body = {
-        "model": "gemma4:12b",
+        "model": proxy_module.settings.AI_MODEL,
         "messages": [{"role": "user", "content": "Reply with OK"}],
         "max_tokens": 32,
         "temperature": 0,
@@ -146,7 +146,7 @@ def test_proxy_success_uses_server_configured_provider(proxy_client, test_db, mo
     )
     assert response.status_code == 200, response.text
     assert response.json()["choices"][0]["message"]["content"] == "OK"
-    assert captured["model"] == "gemma4:12b"
+    assert captured["model"] == proxy_module.settings.AI_MODEL
     assert captured["max_tokens"] == 32
     assert captured["temperature"] == 0
     assert "url" not in captured
