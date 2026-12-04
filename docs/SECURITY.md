@@ -38,9 +38,14 @@
 
 - Explicit origin allowlist; wildcard CORS is refused in production.
 - Credentials enabled only with explicit origins.
-- `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`,
-  `Permissions-Policy`, HSTS in production and `Cache-Control: no-store` for
-  auth/user responses.
+- Backend: `X-Content-Type-Options`, `X-Frame-Options: DENY`,
+  `Referrer-Policy`, `Permissions-Policy`, HSTS in production and
+  `Cache-Control: no-store` for auth/user responses.
+- Frontend: Next.js `headers()` emits HSTS, `nosniff`, `DENY`, a restrictive
+  `Permissions-Policy` and a CSP whose `connect-src` is derived from the
+  configured API origin. `script-src` still needs `'unsafe-inline'` because
+  Next.js emits inline hydration bootstraps; a nonce-based CSP is the next
+  hardening step.
 
 ### Secrets and data
 
