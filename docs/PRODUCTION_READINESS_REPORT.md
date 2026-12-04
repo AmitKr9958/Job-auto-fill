@@ -78,7 +78,8 @@ features can be called there. Local Ollama is not reachable from Render.
 | Resume upload/parse/download | Implemented, tested with synthetic TXT; PDF/DOCX parser unit tests pass |
 | Real job discovery | Implemented, 50 live records locally; 10 on staging |
 | Explainable matching | Implemented, tested (per-user uniqueness fixed) |
-| AI cover letters / tailoring | Implemented, real local inference verified |
+| AI cover letters | Implemented; real local inference verified |
+| AI resume tailoring | Implemented; contract/fallback tests pass; full real-model tailoring not in acceptance run |
 | Application tracker | Implemented, tested with human confirmation and duplicate prevention |
 | Dashboard analytics | Implemented, real data only |
 | Chrome extension autofill | 14 functional tests passed; shadow/iframe not verified |

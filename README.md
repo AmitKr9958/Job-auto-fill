@@ -14,8 +14,9 @@ local Ollama model (`qwen2.5:3b`) during the 2026-12-05 acceptance run:
 - TXT/PDF/DOCX validation, persistent upload, parsing and download.
 - Live job discovery from Arbeitnow and Remotive (50 real records in the run).
 - Deterministic, explainable job matching per `(user, job)`.
-- AI cover-letter generation and AI resume-tailoring endpoints backed by real
-  local inference.
+- AI cover-letter generation backed by real local inference; the resume-tailoring
+  endpoint is covered by contract tests and returns a real provider or an
+  explicitly labelled template fallback.
 - Application tracking with duplicate prevention, status changes and an
   explicit human-confirmation gate before a submission is recorded.
 - Dashboard metrics calculated only from the authenticated user's database

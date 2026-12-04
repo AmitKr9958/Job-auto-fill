@@ -47,8 +47,11 @@ Result: **3 passed**, 0 failed.
 - Provider: Ollama, model `qwen2.5:3b`, model available = true.
 - Chat returned `PONG` in 77.5s (cold-ish load).
 - Cover letter: 1,536 characters in 88.7s.
-- The application itself returned a real generated cover letter through the
-  UI during the browser E2E (“Test real connection” + job cover letter).
+- The browser E2E clicked the UI's “Test real connection” and received a real
+  completion from Ollama. Cover-letter generation was validated through the
+  real service test above, not by clicking the cover-letter button in that E2E.
+- The resume-tailoring endpoint has contract/fallback tests; a full real-model
+  tailoring call was not part of this acceptance run.
 
 A warm short prompt measured ~2.9s. A 300s timeout is therefore used locally.
 
