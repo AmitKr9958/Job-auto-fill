@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
+  Bookmark,
+  BookmarkCheck,
   Bot,
   BriefcaseBusiness,
   ExternalLink,
@@ -26,6 +28,7 @@ import {
   inputClass,
 } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
+import { generateViaLocalBridge } from "@/lib/extension-bridge";
 
 interface Job {
   id: number;
@@ -91,13 +94,30 @@ export default function JobsPage() {
   const [match, setMatch] = useState<MatchResult | null>(null);
   const [coverLetter, setCoverLetter] = useState("");
   const [coverBusy, setCoverBusy] = useState(false);
+  const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalJobs, setTotalJobs] = useState(0);
+  const [copilotTab, setCopilotTab] = useState<"cover" | "screening" | "interview">("cover");
+  const [screeningQs, setScreeningQs] = useState(
+    "Why are you interested in this role?\nDescribe a relevant project and your impact.",
+  );
+  const [screeningAnswers, setScreeningAnswers] = useState<string[]>([]);
+  const [copilotText, setCopilotText] = useState("");
+  const [copilotBusy, setCopilotBusy] = useState(false);
 
-  const loadRegistry = useCallback(async () => {
+  const loadRegistry = useCallback(async (targetPage = 1) => {
     setLoading(true);
     setError("");
     try {
-      const result = await api<{ items: Job[] }>("/api/v1/jobs?page=1&page_size=100");
-      setJobs(result.items);
+      const [jobsResult, savedResult] = await Promise.all([
+        api<{ items: Job[]; total: number }>(`/api/v1/jobs?page=${targetPage}&page_size=25`),
+        api<{ items: { job_id: number }[] }>("/api/v1/saved-jobs"),
+      ]);
+      setJobs(jobsResult.items);
+      setTotalJobs(jobsResult.total);
+      setPage(targetPage);
+      setSavedIds(new Set(savedResult.items.map((item) => item.job_id)));
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Could not load the job registry.");
     } finally {
@@ -157,6 +177,7 @@ export default function JobsPage() {
         }),
       });
       setJobs(result);
+      setTotalJobs(result.length);
       setNotice(`${result.length} matching records in your registry.`);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Search failed.");
@@ -204,7 +225,35 @@ export default function JobsPage() {
     }
   }
 
-  async function draftCoverLetter(job: Job) {
+  async function toggleSaved(job: Job) {
+    const isSaved = savedIds.has(job.id);
+    setWorking(`save-${job.id}`);
+    setError("");
+    try {
+      if (isSaved) {
+        await api(`/api/v1/saved-jobs/${job.id}`, { method: "DELETE" });
+        setSavedIds((current) => {
+          const next = new Set(current);
+          next.delete(job.id);
+          return next;
+        });
+        setNotice(`Removed “${job.title}” from saved jobs.`);
+      } else {
+        await api("/api/v1/saved-jobs", {
+          method: "POST",
+          body: JSON.stringify({ job_id: job.id }),
+        });
+        setSavedIds((current) => new Set(current).add(job.id));
+        setNotice(`Saved “${job.title}”. Nothing was submitted.`);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not update saved jobs.");
+    } finally {
+      setWorking("");
+    }
+  }
+
+  async function draftCoverLetter(job: Job, useLocalBridge = false) {
     if (!job.job_description) {
       setError("This source did not provide a description, so a tailored letter is not possible.");
       return;
@@ -212,27 +261,110 @@ export default function JobsPage() {
     setCoverBusy(true);
     setError("");
     try {
-      const result = await api<{ content: string }>(
-        `/api/v1/cover-letters/${job.id}/generate`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            job_title: job.title,
-            job_description: job.job_description,
-          }),
-        },
-        320_000,
-      );
-      setCoverLetter(result.content);
+      if (useLocalBridge) {
+        const res = await generateViaLocalBridge(
+          "cover_letter",
+          "Write a concise, factual 3-paragraph cover letter. Do not invent facts.",
+          `Job: ${job.title} at ${job.company_name || "the company"}\nDescription: ${job.job_description.slice(0, 6000)}`,
+          180_000,
+        );
+        setCoverLetter(res.content);
+      } else {
+        const result = await api<{ content: string }>(
+          `/api/v1/cover-letters/${job.id}/generate`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              job_title: job.title,
+              job_description: job.job_description,
+            }),
+          },
+          320_000,
+        );
+        setCoverLetter(result.content);
+      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Cover letter generation failed.");
+      setError(
+        err instanceof ApiError
+          ? err.detail
+          : err instanceof Error
+            ? err.message
+            : "Cover letter generation failed.",
+      );
     } finally {
       setCoverBusy(false);
     }
   }
 
+  async function draftScreening(job: Job) {
+    const questions = screeningQs
+      .split("\n")
+      .map((q) => q.trim())
+      .filter(Boolean);
+    if (!questions.length) {
+      setError("Enter at least one screening question.");
+      return;
+    }
+    setCopilotBusy(true);
+    setError("");
+    try {
+      const answers = await api<string[]>(
+        `/api/v1/screening/${job.id}/draft-answers`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            job_title: job.title,
+            job_description: job.job_description || job.title,
+            questions,
+          }),
+        },
+        320_000,
+      );
+      setScreeningAnswers(answers);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not draft screening answers.");
+    } finally {
+      setCopilotBusy(false);
+    }
+  }
+
+  async function runLocalCopilot(job: Job, kind: "interview_prep" | "recruiter_message") {
+    setCopilotBusy(true);
+    setError("");
+    setCopilotText("");
+    try {
+      const prompt =
+        kind === "interview_prep"
+          ? `Create 5 targeted technical + behavioral interview prep questions and concise talking points for:\nRole: ${job.title}\nCompany: ${job.company_name || "Unknown"}\nDescription: ${(job.job_description || "").slice(0, 4000)}`
+          : `Draft a short, polite 4-sentence LinkedIn/email outreach message to a recruiter for:\nRole: ${job.title}\nCompany: ${job.company_name || "Unknown"}\nDescription: ${(job.job_description || "").slice(0, 3000)}`;
+      const res = await generateViaLocalBridge(
+        kind === "interview_prep" ? "interview_prep" : "career_assistant",
+        "You are a factual, concise career copilot. Never invent candidate credentials.",
+        prompt,
+        180_000,
+      );
+      setCopilotText(res.content);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Local AI bridge unavailable. Check AI & settings.");
+    } finally {
+      setCopilotBusy(false);
+    }
+  }
+
+  const visibleJobs = useMemo(
+    () => (savedOnly ? jobs.filter((j) => savedIds.has(j.id)) : jobs),
+    [jobs, savedIds, savedOnly],
+  );
+
   const selectedDescription = useMemo(
-    () => (selected?.job_description || "").slice(0, 1200),
+    () =>
+      (selected?.job_description || "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 1200),
     [selected],
   );
 
@@ -339,9 +471,17 @@ export default function JobsPage() {
             )}
             Filter registry
           </button>
-          <button type="button" onClick={() => void loadRegistry()} className={buttonSecondary}>
+          <button type="button" onClick={() => void loadRegistry(1)} className={buttonSecondary}>
             <Search className="h-4 w-4" aria-hidden="true" />
             Latest records
+          </button>
+          <button
+            type="button"
+            onClick={() => setSavedOnly((v) => !v)}
+            className={savedOnly ? buttonPrimary : buttonSecondary}
+          >
+            <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
+            {savedOnly ? `Saved only (${visibleJobs.length})` : `Saved (${savedIds.size})`}
           </button>
         </div>
       </Card>
@@ -360,10 +500,31 @@ export default function JobsPage() {
           <Card>
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
               <h2 className="font-semibold">Results</h2>
-              <span className="text-xs text-slate-500">{jobs.length} records</span>
+              <div className="flex items-center gap-2 text-xs text-slate-500">
+                <span>
+                  {visibleJobs.length} shown{Math.max(totalJobs, visibleJobs.length) ? ` · ${Math.max(totalJobs, visibleJobs.length)} total` : ""}
+                </span>
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => void loadRegistry(page - 1)}
+                  className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40"
+                >
+                  Prev
+                </button>
+                <span>p.{page}</span>
+                <button
+                  type="button"
+                  disabled={jobs.length < 25}
+                  onClick={() => void loadRegistry(page + 1)}
+                  className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
             </div>
             <ul className="divide-y divide-slate-100">
-              {jobs.map((job) => (
+              {visibleJobs.map((job) => (
                 <li key={job.id} className="px-4 py-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -392,6 +553,19 @@ export default function JobsPage() {
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void toggleSaved(job)}
+                      disabled={working === `save-${job.id}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      {savedIds.has(job.id) ? (
+                        <BookmarkCheck className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <Bookmark className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {savedIds.has(job.id) ? "Saved" : "Save"}
+                    </button>
                     <button
                       type="button"
                       onClick={() => void runMatch(job)}
@@ -508,48 +682,130 @@ export default function JobsPage() {
 
             {selected ? (
               <Card className="p-4">
-                <div className="flex items-center gap-2">
-                  <Bot className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-                  <h2 className="font-semibold">AI cover letter</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Bot className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                    <h2 className="font-semibold">AI Copilot</h2>
+                  </div>
+                  <div className="flex gap-1 text-xs">
+                    {(["cover", "screening", "interview"] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setCopilotTab(tab)}
+                        className={`rounded px-2 py-1 font-medium ${
+                          copilotTab === tab ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {tab === "cover" ? "Cover letter" : tab === "screening" ? "Screening" : "Prep & Outreach"}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Uses the configured provider. A cold local model can take several minutes.
-                </p>
-                <p className="mt-3 max-h-28 overflow-y-auto rounded-lg bg-slate-50 p-2 text-xs text-slate-600">
+                <p className="mt-2 max-h-24 overflow-y-auto rounded-lg bg-slate-50 p-2 text-xs text-slate-600">
                   {selectedDescription || "No description was supplied by this source."}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void draftCoverLetter(selected)}
-                  disabled={coverBusy}
-                  className={`${buttonPrimary} mt-3 w-full`}
-                >
-                  {coverBusy ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  {coverBusy ? "Generating…" : "Draft cover letter"}
-                </button>
-                {coverLetter ? (
-                  <div className="mt-3">
-                    <textarea
-                      readOnly
-                      value={coverLetter}
-                      rows={12}
-                      className={`${inputClass} jp-scrollbar font-mono text-xs`}
-                      aria-label="Generated cover letter"
-                    />
-                    <a
-                      href={`data:text/plain;charset=utf-8,${encodeURIComponent(coverLetter)}`}
-                      download={`cover-letter-${selected.id}.txt`}
-                      className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"
-                    >
-                      <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                      Download text
-                    </a>
+
+                {copilotTab === "cover" ? (
+                  <div className="mt-3 space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => void draftCoverLetter(selected, false)}
+                        disabled={coverBusy}
+                        className={buttonPrimary}
+                      >
+                        {coverBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
+                        {coverBusy ? "Generating…" : "Draft (backend AI)"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void draftCoverLetter(selected, true)}
+                        disabled={coverBusy}
+                        className={buttonSecondary}
+                      >
+                        Draft (Local Bridge)
+                      </button>
+                    </div>
+                    {coverLetter ? (
+                      <div>
+                        <textarea
+                          readOnly
+                          value={coverLetter}
+                          rows={10}
+                          className={`${inputClass} jp-scrollbar font-mono text-xs`}
+                          aria-label="Generated cover letter"
+                        />
+                        <a
+                          href={`data:text/plain;charset=utf-8,${encodeURIComponent(coverLetter)}`}
+                          download={`cover-letter-${selected.id}.txt`}
+                          className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"
+                        >
+                          <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                          Download text
+                        </a>
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
+                ) : copilotTab === "screening" ? (
+                  <div className="mt-3 space-y-2">
+                    <textarea
+                      rows={3}
+                      value={screeningQs}
+                      onChange={(e) => setScreeningQs(e.target.value)}
+                      className={inputClass}
+                      placeholder="One screening question per line…"
+                      aria-label="Screening questions"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void draftScreening(selected)}
+                      disabled={copilotBusy}
+                      className={`${buttonPrimary} w-full`}
+                    >
+                      {copilotBusy ? "Drafting answers…" : "Draft screening answers"}
+                    </button>
+                    {screeningAnswers.length ? (
+                      <ul className="space-y-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-700">
+                        {screeningAnswers.map((ans, idx) => (
+                          <li key={idx} className="border-b border-slate-200 pb-1 last:border-b-0">
+                            <strong>A{idx + 1}:</strong> {ans}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="mt-3 space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => void runLocalCopilot(selected, "interview_prep")}
+                        disabled={copilotBusy}
+                        className={buttonPrimary}
+                      >
+                        Interview prep
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void runLocalCopilot(selected, "recruiter_message")}
+                        disabled={copilotBusy}
+                        className={buttonSecondary}
+                      >
+                        Recruiter outreach
+                      </button>
+                    </div>
+                    {copilotText ? (
+                      <textarea
+                        readOnly
+                        rows={10}
+                        value={copilotText}
+                        className={`${inputClass} jp-scrollbar font-mono text-xs`}
+                        aria-label="Copilot output"
+                      />
+                    ) : null}
+                  </div>
+                )}
               </Card>
             ) : null}
           </div>

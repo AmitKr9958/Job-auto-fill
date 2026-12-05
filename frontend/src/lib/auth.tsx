@@ -17,6 +17,20 @@ import {
   storeSession,
   type SessionUser,
 } from "./api";
+import { setCompanionToken } from "./extension-bridge";
+
+function isTokenExpired(token: string): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64)) as { exp?: number };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now() + 5_000;
+  } catch {
+    return false;
+  }
+}
 
 interface AuthContextValue {
   user: SessionUser | null;
@@ -36,12 +50,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const token = getToken();
     const stored = getStoredUser();
-    if (token && stored) setUser(stored);
+    if (token && stored) {
+      if (isTokenExpired(token)) {
+        clearSession();
+      } else {
+        setUser(stored);
+      }
+    }
     setReady(true);
   }, []);
 
   const signOut = useCallback(() => {
     clearSession();
+    setCompanionToken("");
     setUser(null);
     router.replace("/login");
   }, [router]);
@@ -50,7 +71,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const onUnauthorized = () => {
       setUser(null);
       if (pathname !== "/login" && pathname !== "/signup") {
-        router.replace("/login?reason=expired");
+        const next = encodeURIComponent(`${pathname}${window.location.search}`);
+        const hadToken =
+          typeof window !== "undefined" &&
+          !!window.sessionStorage.getItem("jobpilot_access_token");
+        router.replace(
+          hadToken
+            ? `/login?reason=expired&next=${next}`
+            : `/login?next=${next}`,
+        );
       }
     };
     window.addEventListener("jobpilot:unauthorized", onUnauthorized);
@@ -79,8 +108,12 @@ export function useAuth(): AuthContextValue {
 export function useRequireAuth() {
   const auth = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   useEffect(() => {
-    if (auth.ready && !auth.user) router.replace("/login");
-  }, [auth.ready, auth.user, router]);
+    if (auth.ready && !auth.user) {
+      const next = pathname && pathname.startsWith("/") ? `?next=${encodeURIComponent(pathname)}` : "";
+      router.replace(`/login${next}`);
+    }
+  }, [auth.ready, auth.user, pathname, router]);
   return auth;
 }

@@ -157,18 +157,18 @@ def _extract_sections(text: str) -> dict:
             if m and len(m.group(0)) >= 7:
                 sections["phone"] = m.group(0)
 
-        if not sections["headline"] and not sections["summary"] and i + 1 < len(lines):
-            next_line = lines[i + 1].lower()
-            if line in {"summary", "objective", "profile", "headline"}:
-                sections["headline"] = lines[i + 1]
-                i += 1
-            elif line in {"summary:", "objective:", "profile:", "objective:", "summary", "professional summary"}:
-                summary_parts = [lines[i + 1]]
-                i += 1
-                while i + 1 < len(lines) and not lines[i + 1].lower() in {"experience", "education", "skills", "certifications", "projects"}:
-                    summary_parts.append(lines[i + 1])
-                    i += 1
-                sections["summary"] = " ".join(summary_parts)
+        if not sections["summary"] and i + 1 < len(lines):
+                    next_line = lines[i + 1].lower()
+                    if line in {"objective", "profile", "headline"}:
+                        sections["headline"] = lines[i + 1]
+                        i += 1
+                    elif line in {"summary:", "objective:", "profile:", "summary", "professional summary", "professional summary:"}:
+                        summary_parts = [lines[i + 1]]
+                        i += 1
+                        while i + 1 < len(lines) and not lines[i + 1].lower() in {"experience", "education", "skills", "certifications", "projects"}:
+                            summary_parts.append(lines[i + 1])
+                            i += 1
+                        sections["summary"] = " ".join(summary_parts)
 
         if line in {"experience", "work experience", "professional experience", "jobs", "employment"}:
             exp_parts = []

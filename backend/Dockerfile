@@ -10,12 +10,12 @@ RUN pip install --no-cache-dir --prefix=/install -r /builder/requirements.txt
 FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONIOENCODING=utf-8
+# Fail closed on the development JWT default in any image-based deployment.
+ENV ENVIRONMENT=production
 WORKDIR /app
 COPY --from=builder /install /usr/local
-# Keep both import roots available: runtime entrypoint uses app.*, while
-# existing backend modules and Alembic use backend.app.* imports.
+# Unified app.* import root inside /app.
 COPY backend/app /app/app
-COPY backend/app /app/backend/app
 COPY backend/alembic.ini /app/alembic.ini
 COPY backend/requirements.txt /app/requirements.txt
 RUN ln -sf /usr/local/bin/uvicorn /usr/local/bin/uvicorn-entrypoint \
@@ -23,7 +23,7 @@ RUN ln -sf /usr/local/bin/uvicorn /usr/local/bin/uvicorn-entrypoint \
 
 # Non-root user
 RUN useradd --create-home --shell /bin/bash appuser \
- && chown -R appuser:appuser /app /usr/local
+ && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000

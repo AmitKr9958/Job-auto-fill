@@ -21,7 +21,7 @@ from .api import (
     audit_router, auth_router, automation_router, company_router,
     cover_letter_router, health_router, integration_router, interview_router,
     job_router, jobs_router, notification_router, resume_router,
-    screening_router, search_history_router, subscription_router,
+    saved_jobs_router, screening_router, search_history_router, subscription_router,
     tasks_router, users_router,
 )
 
@@ -35,14 +35,25 @@ logging.basicConfig(
 logger = logging.getLogger("jobpilot.pro")
 STARTED_AT = time.monotonic()
 
+_NON_PROD_ENVS = {"development", "dev", "test", "testing", "local"}
+_IS_DEPLOYED_ENV = settings.ENVIRONMENT.strip().lower() not in _NON_PROD_ENVS
+
 # A wildcard origin combined with credentialed requests is invalid and
-# dangerous.  Fail closed in production instead of silently weakening CORS.
+# dangerous.  Fail closed in deployed environments instead of silently weakening CORS.
 if "*" in settings.BACKEND_CORS_ORIGINS:
-    if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+    if _IS_DEPLOYED_ENV:
         raise RuntimeError(
-            "Wildcard CORS is forbidden in production; configure explicit origins"
+            "Wildcard CORS is forbidden outside dev/test; configure explicit origins"
         )
     logger.warning("Wildcard CORS configured in a non-production environment")
+
+if _IS_DEPLOYED_ENV and (
+    settings.SECRET_KEY == "jobpilot-local-dev-secret-change-before-deploying-32plus"
+    or len(settings.SECRET_KEY.strip()) < 32
+):
+    raise RuntimeError(
+        "Default or short SECRET_KEY is forbidden outside dev/test; configure a 32+ char secret"
+    )
 
 
 from sqlalchemy import text
@@ -54,18 +65,14 @@ from sqlalchemy import inspect as sqlalchemy_inspect
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # DEV-only: create all tables so `uvicorn app.main:app` works out of the box.
-    # In production, provision Postgres + run `alembic upgrade head`.
-    if settings.CREATE_ALL_ON_START:
-        try:
-            with SessionLocal() as session:
-                inspector = sqlalchemy_inspect(engine)
-                tables = inspector.get_table_names()
-                if not tables:
-                    Base.metadata.create_all(bind=engine)
-                    logger.info("Created all tables from Base.metadata (dev bootstrap).")
-        except Exception:
-            Base.metadata.create_all(bind=engine)
-            logger.info("Created tables from Base.metadata (dev fallback).")
+    # In deployed environments, provision Postgres + run `alembic upgrade head`.
+    if settings.CREATE_ALL_ON_START and not _IS_DEPLOYED_ENV:
+        with SessionLocal() as session:
+            inspector = sqlalchemy_inspect(engine)
+            tables = inspector.get_table_names()
+            if not tables:
+                Base.metadata.create_all(bind=engine)
+                logger.info("Created all tables from Base.metadata (dev bootstrap).")
 
     if settings.SCHEDULER_ENABLED:
         try:
@@ -100,9 +107,12 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault(
         "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
     )
-    if request.url.path.startswith(("/api/v1/auth", "/api/v1/users")):
+    if request.url.path.startswith("/api/v1/") and request.url.path not in {
+        "/api/v1/health",
+        "/api/v1/version",
+    }:
         response.headers.setdefault("Cache-Control", "no-store")
-    if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+    if _IS_DEPLOYED_ENV:
         response.headers.setdefault(
             "Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload"
         )
@@ -114,8 +124,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
 )
 
 # Routers
@@ -125,6 +135,7 @@ app.include_router(users_router, prefix="/api/v1/users", tags=["Users"])
 app.include_router(jobs_router, prefix="/api/v1/jobs", tags=["Jobs"])
 app.include_router(application_router, prefix="/api/v1/applications", tags=["Applications"])
 app.include_router(resume_router, prefix="/api/v1/resumes", tags=["Resumes"])
+app.include_router(saved_jobs_router, prefix="/api/v1/saved-jobs", tags=["Saved Jobs"])
 app.include_router(cover_letter_router, prefix="/api/v1/cover-letters", tags=["Cover Letters"])
 app.include_router(company_router, prefix="/api/v1/companies", tags=["Companies"])
 app.include_router(screening_router, prefix="/api/v1/screening", tags=["Screening"])

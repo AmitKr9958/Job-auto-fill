@@ -14,6 +14,7 @@ from .interview_router import router as interview_router
 from .job_router import router as jobs_router
 from .notification_router import router as notification_router
 from .resume_router import router as resume_router
+from .saved_jobs_router import router as saved_jobs_router
 from .screening_router import router as screening_router
 from .search_history_router import router as search_history_router
 from .subscription_router import router as subscription_router

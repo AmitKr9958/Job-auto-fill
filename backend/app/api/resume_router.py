@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import uuid
 import zipfile
@@ -25,6 +26,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="", tags=["Resumes"])
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_DOCX_ENTRIES = 200
+MAX_DOCX_ENTRY_BYTES = 10 * 1024 * 1024
+MAX_DOCX_TOTAL_BYTES = 25 * 1024 * 1024
 _ALLOWED = {"pdf", "docx", "txt"}
 _MIME = {
     "pdf": "application/pdf",
@@ -67,7 +71,43 @@ def _validate_magic(data: bytes, ext: str) -> None:
             import io
 
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                if "word/document.xml" not in archive.namelist():
+                infos = archive.infolist()
+                if len(infos) > MAX_DOCX_ENTRIES:
+                    raise HTTPException(status_code=400, detail="DOCX archive has too many entries")
+                total_uncompressed = 0
+                names: set[str] = set()
+                for info in infos:
+                    if info.file_size > MAX_DOCX_ENTRY_BYTES:
+                        raise HTTPException(status_code=400, detail="DOCX entry exceeds size limit")
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > MAX_DOCX_TOTAL_BYTES:
+                        raise HTTPException(status_code=400, detail="DOCX expanded size exceeds limit")
+                    names.add(info.filename)
+                    lower_name = info.filename.lower()
+                    if lower_name.endswith(".xml") or lower_name.endswith(".rels"):
+                        chunks: list[bytes] = []
+                        entry_bytes = 0
+                        with archive.open(info) as member:
+                            while True:
+                                chunk = member.read(65_536)
+                                if not chunk:
+                                    break
+                                entry_bytes += len(chunk)
+                                if entry_bytes > MAX_DOCX_ENTRY_BYTES:
+                                    raise HTTPException(status_code=400, detail="DOCX entry exceeds size limit")
+                                chunks.append(chunk)
+                        raw_xml = b"".join(chunks)
+                        decoded = ""
+                        for enc in ("utf-8-sig", "utf-16", "latin-1"):
+                            try:
+                                decoded = raw_xml.decode(enc)
+                                break
+                            except UnicodeDecodeError:
+                                continue
+                        low = decoded.lower()
+                        if "<!doctype" in low or "<!entity" in low:
+                            raise HTTPException(status_code=400, detail="DOCX XML contains disallowed entity declarations")
+                if "word/document.xml" not in names:
                     raise HTTPException(status_code=400, detail="DOCX is missing document.xml")
         except zipfile.BadZipFile:
             raise HTTPException(status_code=400, detail="File content is not a valid DOCX") from None
@@ -142,14 +182,21 @@ async def upload_resume(
     stored_name = f"{uuid.uuid4().hex}.{ext}"
     absolute_path = absolute_dir / stored_name
     absolute_path.write_bytes(data)
+    absolute_dir.chmod(0o700)
+    absolute_path.chmod(0o600)
     relative_path = str(relative_dir / stored_name)
 
     try:
-        parsed = parse_resume(str(absolute_path), ext)
+        import asyncio
+
+        parsed = await asyncio.to_thread(parse_resume, str(absolute_path), ext)
         word_count = len((parsed.get("summary") or "").split()) + sum(
             len(str(item).split())
             for key in ("experience", "education", "certifications")
             for item in (parsed.get(key) or [])
+        ) + sum(
+            len(str(skill).split())
+            for skill in (parsed.get("skills") or [])
         )
 
         resume = resume_create(
@@ -232,10 +279,12 @@ def download_resume(
 ):
     resume = _owned_resume(db, current["user"].id, r_id)
     path = _safe_artifact_path(resume.file_path, current["user"].id)
+    safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", resume.title or "resume").strip("._") or "resume"
+    safe_ext = resume.file_type if resume.file_type in _ALLOWED else "bin"
     return FileResponse(
         path,
         media_type=resume.mime_type or "application/octet-stream",
-        filename=f"{resume.title}.{resume.file_type}",
+        filename=f"{safe_stem}.{safe_ext}",
     )
 
 
@@ -246,9 +295,33 @@ def delete_resume(
     db: Session = Depends(get_db),
 ):
     resume = _owned_resume(db, current["user"].id, r_id)
+    root = settings.artifacts_path.resolve()
+    user_root = (root / "resumes" / str(current["user"].id)).resolve()
+    if resume.file_path:
+        candidate = (root / resume.file_path).resolve()
+        if user_root in candidate.parents and candidate.is_file():
+            candidate.unlink(missing_ok=True)
     resume.soft_delete()
     db.commit()
     return None
+
+
+@router.get("/{r_id}/versions", response_model=List[schemas.ResumeVersionRead])
+def list_resume_versions(
+    r_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    _owned_resume(db, current["user"].id, r_id)
+    return (
+        db.query(models.ResumeVersion)
+        .filter(
+            models.ResumeVersion.resume_id == r_id,
+            models.ResumeVersion.is_deleted != True,  # noqa: E712
+        )
+        .order_by(models.ResumeVersion.created_at.desc(), models.ResumeVersion.id.desc())
+        .all()
+    )
 
 
 @router.post("/{r_id}/optimize", response_model=schemas.ResumeOptimizeOut)
@@ -280,6 +353,9 @@ async def optimize_for_job(
                 detail="Resume has no parsed sections; upload or edit the resume first",
             )
 
+    if payload.job_id is not None and services.job.get_by_id(db, payload.job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
     try:
         result = await services.ai.optimize_resume(
             master_sections=master_sections,
@@ -290,10 +366,10 @@ async def optimize_for_job(
             user_id=current["user"].id,
         )
     except Exception as exc:  # pragma: no cover - defensive
-        logger.exception("AI resume optimisation failed: %s", exc)
+        logger.warning("AI resume optimisation failed (%s)", type(exc).__name__)
         raise HTTPException(
             status_code=502, detail="AI optimisation failed (downstream service error)"
-        ) from exc
+        ) from None
 
     services.resume_generate_version(
         db,
@@ -316,6 +392,8 @@ def generate_version(
     db: Session = Depends(get_db),
 ):
     _owned_resume(db, current["user"].id, r_id)
+    if payload.generated_from_job_id is not None and services.job.get_by_id(db, payload.generated_from_job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
     version = services.resume_generate_version(
         db, resume_id=r_id, **payload.model_dump()
     )
