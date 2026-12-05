@@ -107,8 +107,10 @@ def test_configured_hosted_provider_uses_server_bearer_key(monkeypatch):
             captured.update({"url": url, "headers": headers, "payload": json})
             return FakeResponse()
 
+    monkeypatch.setattr(ai_service.settings, "AI_PROVIDER", "groq")
+    monkeypatch.setattr(ai_service.settings, "AI_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(ai_service.settings, "AI_PROXY_ALLOWED_HOSTS", "api.groq.com")
     monkeypatch.setattr(ai_service.settings, "AI_API_KEY", "test-secret-not-for-logs")
-    monkeypatch.setattr(ai_service, "_OLLAMA_BASE", "https://api.groq.com/openai/v1")
     monkeypatch.setattr(ai_service.httpx, "AsyncClient", FakeClient)
     result = _run(ai_service.ollama_chat(
         [{"role": "user", "content": "Say hello"}],
@@ -118,3 +120,24 @@ def test_configured_hosted_provider_uses_server_bearer_key(monkeypatch):
     assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
     assert captured["headers"] == {"Authorization": "Bearer test-secret-not-for-logs"}
     assert captured["payload"]["model"] == "openai/gpt-oss-20b"
+
+
+def test_cover_letter_prompt_uses_full_profile_and_forbids_invention():
+    prompt = ai_service._format_cover_letter_prompt(
+        "Data Engineer",
+        "Build pipelines",
+        None,
+        {
+            "full_name": "Test User",
+            "headline": "BI Lead",
+            "location": "Delhi",
+            "relevant_experience_years": 6,
+            "skills": ["Power BI", "SQL"],
+            "experience": ["Analyst at Acme"],
+        },
+    )
+    assert "Power BI" in prompt
+    assert "SQL" in prompt
+    assert "Analyst at Acme" in prompt
+    assert "Do not invent" in prompt
+    assert "Dear Hiring Team" in prompt

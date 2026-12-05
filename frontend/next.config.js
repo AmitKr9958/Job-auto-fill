@@ -9,13 +9,21 @@ try {
   apiOrigin = "";
 }
 
+const isProd = process.env.NODE_ENV === "production";
+
 const connectSources = Array.from(
   new Set(
     [
       "'self'",
       apiOrigin,
+      // Loopback backends are used for local development and for local
+      // staging runs. They are not remote origins, so they must stay allowed
+      // in production builds too; excluding them made every API call fail
+      // with a CSP violation when NEXT_PUBLIC_API_URL was unset.
       "http://localhost:8000",
       "http://127.0.0.1:8000",
+      "http://localhost:11435",
+      "http://127.0.0.1:11435",
     ].filter(Boolean),
   ),
 ).join(" ");
@@ -37,6 +45,7 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig = {
+  poweredByHeader: false,
   turbopack: {
     // Pin Turbopack's module resolution to this app. The repository root is an
     // npm-workspaces monorepo that also has a (Tailwind v3) node_modules tree;
@@ -45,23 +54,28 @@ const nextConfig = {
     root: path.resolve(__dirname),
   },
   async headers() {
+    const securityHeaders = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      {
+        key: "Permissions-Policy",
+        value: "geolocation=(), microphone=(), camera=()",
+      },
+      ...(isProd
+        ? [
+            {
+              key: "Strict-Transport-Security",
+              value: "max-age=63072000; includeSubDomains; preload",
+            },
+          ]
+        : []),
+      { key: "Content-Security-Policy", value: contentSecurityPolicy },
+    ];
     return [
       {
         source: "/:path*",
-        headers: [
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          {
-            key: "Permissions-Policy",
-            value: "geolocation=(), microphone=(), camera=()",
-          },
-          {
-            key: "Strict-Transport-Security",
-            value: "max-age=63072000; includeSubDomains; preload",
-          },
-          { key: "Content-Security-Policy", value: contentSecurityPolicy },
-        ],
+        headers: securityHeaders,
       },
     ];
   },
