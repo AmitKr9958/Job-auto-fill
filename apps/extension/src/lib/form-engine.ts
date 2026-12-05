@@ -1,13 +1,23 @@
 /**
- * Universal form engine: deep DOM scan (Shadow DOM + same-origin iframes),
- * stable field IDs, framework-compatible writes with verification, and
- * conservative custom-control handling. Never submits a form.
+ * Universal form engine: deep DOM scan (open Shadow DOM + same-origin iframes),
+ * stable field IDs, framework-compatible writes with real post-write state
+ * verification, and sensitive-field gating. Never submits a form.
  */
 
 import { classifyField, isSensitiveField, validateValue, type SemanticType } from "./field-classifier";
+import { adapterLabelHint, matchedAdapters } from "./ats-adapters";
 
 const FIELD_ID_ATTR = "data-jobpilot-universal-id";
 const LEGACY_ID_ATTR = "data-jobpilot-field-id";
+let nextFieldSeq = 0;
+
+export type FieldVerificationStatus =
+  | "detected"
+  | "filled"
+  | "verified"
+  | "needs_review"
+  | "failed"
+  | "skipped";
 
 export interface UniversalField {
   id: string;
@@ -30,6 +40,7 @@ export interface UniversalField {
   needsApproval: boolean;
   sensitive: boolean;
   framePath: string;
+  currentValue?: string;
 }
 
 export interface UniversalMapping {
@@ -40,13 +51,23 @@ export interface UniversalMapping {
   overwrite?: boolean;
 }
 
+export interface ApplyDetail {
+  fieldId: string;
+  status: FieldVerificationStatus;
+  value?: string;
+  observedValue?: string;
+  reason?: string;
+}
+
 export interface ApplyResult {
   success: boolean;
   filled: number;
   verified: number;
+  needsReview: number;
+  failed: number;
   total: number;
   skipped: Array<{ fieldId: string; reason: string }>;
-  details: Array<{ fieldId: string; status: "filled" | "verified" | "skipped"; value?: string }>;
+  details: ApplyDetail[];
 }
 
 function allRoots(root: ParentNode): Array<{ node: ParentNode; path: string }> {
@@ -75,11 +96,11 @@ function allRoots(root: ParentNode): Array<{ node: ParentNode; path: string }> {
             queue.push({ node: doc, path: childPath });
           }
         } catch {
-          // Cross-origin frames are not accessible — reported separately.
+          // Cross-origin frames cannot be accessed by browser same-origin policy.
         }
       }
     }
-    if (roots.length > 16) break; // bound work
+    if (roots.length > 24) break;
   }
   return roots;
 }
@@ -108,28 +129,72 @@ function formContext(el: any): string {
   return [form.getAttribute("name"), form.getAttribute("id"), form.getAttribute("aria-label")].filter(Boolean).join(" ");
 }
 
-/** Scan all accessible roots for fillable fields. */
+function readElementCurrentValue(el: any): string {
+  if (el.tagName === "SELECT") {
+    return String(el.value || "");
+  }
+  if (el.type === "checkbox" || el.type === "radio") {
+    return el.checked ? String(el.value || "true") : "";
+  }
+  if (el.getAttribute?.("contenteditable") === "true") {
+    return String(el.textContent || "").trim();
+  }
+  if (el.getAttribute?.("role") === "combobox") {
+    const raw = String(
+      el.value ??
+        el.getAttribute("aria-valuetext") ??
+        el.getAttribute("data-value") ??
+        el.textContent ??
+        ""
+    ).trim();
+    if (!el.value && !el.getAttribute("data-value") && /^(select|choose|pick|--|please\s+select)/i.test(raw)) {
+      return "";
+    }
+    return raw;
+  }
+  return String(el.value ?? "");
+}
+
+/** Scan all accessible roots (document, open Shadow DOM, same-origin iframes) for fillable fields. */
 export function scanFields(root: ParentNode = document): UniversalField[] {
   const fields: UniversalField[] = [];
-  let index = 0;
+  const docUrl = typeof location !== "undefined" ? location.href : "";
+  const docTitle = typeof document !== "undefined" ? document.title : "";
+  const bodySnippet = typeof document !== "undefined" ? (document.body?.innerText || "").slice(0, 500) : "";
+  const adapters = matchedAdapters({ url: docUrl, title: docTitle, bodyText: bodySnippet });
   for (const { node, path } of allRoots(root)) {
-    const selector = "input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea, [contenteditable=true], [role=combobox], [role=textbox]";
+    const selector =
+      "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]), select, textarea, [contenteditable=true], [role=combobox], [role=textbox]";
     const elements = Array.from(node.querySelectorAll(selector)) as any[];
     for (const el of elements) {
-      const id = el.getAttribute(FIELD_ID_ATTR) || `uf-${index}`;
-      el.setAttribute(FIELD_ID_ATTR, id);
-      el.setAttribute(LEGACY_ID_ATTR, id);
-      index++;
+      const id = el.getAttribute(FIELD_ID_ATTR) || `uf-${nextFieldSeq++}`;
+      if (el.getAttribute(FIELD_ID_ATTR) !== id) el.setAttribute(FIELD_ID_ATTR, id);
+      if (el.getAttribute(LEGACY_ID_ATTR) !== id) el.setAttribute(LEGACY_ID_ATTR, id);
 
-      const type = (el.getAttribute("type") || (el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : "custom")).toLowerCase();
+      const tag = el.tagName.toLowerCase();
+      const role = (el.getAttribute("role") || "").toLowerCase();
+      const type = (
+        el.getAttribute("type") ||
+        (tag === "select" ? "select" : tag === "textarea" ? "textarea" : role === "combobox" ? "custom" : "text")
+      ).toLowerCase();
       const ariaLabel = el.getAttribute("aria-label") || "";
       const labelledBy = el.getAttribute("aria-labelledby");
       let byRef = "";
       if (labelledBy) {
         const doc = el.ownerDocument || document;
-        byRef = labelledBy.split(/\s+/).map((ref: string) => doc.getElementById(ref)?.textContent || "").join(" ");
+        byRef = labelledBy
+          .split(/\s+/)
+          .map((ref: string) => doc.getElementById(ref)?.textContent || "")
+          .join(" ")
+          .trim();
       }
-      const label = labelFor(el) || byRef;
+      let adapterHint = "";
+      for (const adapter of adapters) {
+        if (adapter.id === "generic") continue;
+        adapterHint = adapterLabelHint(adapter, el);
+        if (adapterHint) break;
+      }
+      const label = labelFor(el) || byRef || adapterHint;
       const signals = {
         label,
         ariaLabel,
@@ -144,15 +209,25 @@ export function scanFields(root: ParentNode = document): UniversalField[] {
       const classification = classifyField(signals);
 
       let options: string[] = [];
-      if (el.tagName === "SELECT") options = Array.from(el.options || []).map((o: any) => `${o.value}|${o.textContent?.trim() || ""}`);
-      else if (type === "radio" || type === "checkbox") {
+      if (el.tagName === "SELECT") {
+        options = Array.from(el.options || []).map((o: any) => `${o.value}|${o.textContent?.trim() || ""}`);
+      } else if (type === "radio" || type === "checkbox") {
         const name = el.getAttribute("name");
-        if (name) options = Array.from((el.ownerDocument || document).querySelectorAll(`[name="${CSS.escape(name)}"]`)).map((g: any) => g.value || "");
+        if (name) {
+          options = Array.from((el.ownerDocument || document).querySelectorAll(`[name="${CSS.escape(name)}"]`)).map(
+            (g: any) => g.value || ""
+          );
+        }
       }
+
+      const sensitive =
+        type === "password" ||
+        isSensitiveField(signals) ||
+        classification.semantic === "workAuthorization";
 
       fields.push({
         id,
-        tag: el.tagName.toLowerCase(),
+        tag,
         type,
         name: signals.name,
         domId: signals.id,
@@ -168,9 +243,10 @@ export function scanFields(root: ParentNode = document): UniversalField[] {
         category: classification.category,
         confidence: classification.confidence,
         source: classification.source,
-        needsApproval: classification.needsApproval,
-        sensitive: type === "password" || isSensitiveField(signals),
+        needsApproval: sensitive || classification.needsApproval,
+        sensitive,
         framePath: path,
+        currentValue: readElementCurrentValue(el),
       });
     }
   }
@@ -185,107 +261,264 @@ function findElement(id: string, root: ParentNode): any | null {
   return null;
 }
 
-function setValue(el: any, value: any): boolean {
+function dispatchValueEvents(el: any): void {
+  el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+  el.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
+}
+
+function setValue(el: any, value: any): { status: FieldVerificationStatus; observedValue: string } {
   const stringValue = String(value ?? "");
-  const descriptor = Object.getOwnPropertyDescriptor(
-    el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
-    "value"
-  );
+  if (el.getAttribute?.("contenteditable") === "true") {
+    el.textContent = stringValue;
+    dispatchValueEvents(el);
+    const observed = String(el.textContent || "").trim();
+    return { status: observed === stringValue.trim() ? "verified" : "failed", observedValue: observed };
+  }
+  const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
   if (descriptor?.set) descriptor.set.call(el, stringValue);
   else el.value = stringValue;
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-  el.dispatchEvent(new Event("change", { bubbles: true }));
-  return String(el.value) === stringValue;
+  dispatchValueEvents(el);
+
+  const observed = String(el.value ?? "");
+  if (observed === stringValue) {
+    return { status: "verified", observedValue: observed };
+  }
+  return { status: observed ? "needs_review" : "failed", observedValue: observed };
 }
 
-function fillSelect(el: any, value: any): boolean {
-  const v = String(value ?? "");
-  const option = Array.from(el.options || []).find((o: any) => o.value === v || (o.textContent || "").trim().toLowerCase() === v.toLowerCase());
-  if (!option) return false;
-  el.value = (option as any).value;
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-  el.dispatchEvent(new Event("change", { bubbles: true }));
-  return String(el.value) === String((option as any).value);
+function fillSelect(el: any, value: any): { status: FieldVerificationStatus; observedValue: string } {
+  const v = String(value ?? "").trim();
+  const options = Array.from(el.options || []) as any[];
+  const option = options.find(
+    (o) =>
+      String(o.value).trim() === v ||
+      String(o.textContent || "").trim().toLowerCase() === v.toLowerCase()
+  );
+  if (!option) return { status: "failed", observedValue: String(el.value || "") };
+
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  if (descriptor?.set) descriptor.set.call(el, option.value);
+  else el.value = option.value;
+  dispatchValueEvents(el);
+
+  const observedVal = String(el.value || "");
+  const selectedText = String(el.selectedOptions?.[0]?.textContent || "").trim();
+  const matches =
+    observedVal === String(option.value) ||
+    selectedText.toLowerCase() === String(option.textContent || "").trim().toLowerCase();
+  return { status: matches ? "verified" : "failed", observedValue: selectedText || observedVal };
 }
 
-function fillChoice(el: any, value: any): boolean {
-  const v = String(value ?? "");
+function fillChoice(el: any, value: any): { status: FieldVerificationStatus; observedValue: string } {
+  const v = String(value ?? "").trim();
   const checked = ["true", "1", "yes", "on", "y"].includes(v.toLowerCase());
   if (el.type === "radio") {
     const name = el.getAttribute("name");
     const doc = el.ownerDocument || document;
-    const candidates = name ? Array.from(doc.querySelectorAll(`input[type=radio][name="${CSS.escape(name)}"]`)) : [el];
-    const target = candidates.find((c: any) => c.value === v || c.id === v) as any;
-    if (!target) return false;
+    const candidates = name
+      ? Array.from(doc.querySelectorAll(`input[type=radio][name="${CSS.escape(name)}"]`))
+      : [el];
+    const target = candidates.find(
+      (c: any) =>
+        String(c.value || "").toLowerCase() === v.toLowerCase() ||
+        String(c.id || "").toLowerCase() === v.toLowerCase()
+    ) as any;
+    if (!target) return { status: "failed", observedValue: "" };
     target.checked = true;
+    target.dispatchEvent(new Event("input", { bubbles: true }));
     target.dispatchEvent(new Event("change", { bubbles: true }));
-    return target.checked;
+    return {
+      status: target.checked ? "verified" : "failed",
+      observedValue: target.checked ? String(target.value || target.id) : "",
+    };
   }
   el.checked = checked;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
-  return el.checked === checked;
+  return {
+    status: el.checked === checked ? "verified" : "failed",
+    observedValue: String(el.checked),
+  };
 }
 
-function fillCustomDropdown(el: any, value: any): boolean {
-  const v = String(value ?? "").toLowerCase();
+function fillCustomDropdown(
+  el: any,
+  value: any
+): { status: FieldVerificationStatus; observedValue: string; reason?: string } {
+  const targetLower = String(value ?? "").trim().toLowerCase();
+  if (!targetLower) return { status: "failed", observedValue: "", reason: "empty-value" };
+
+  const beforeText = readElementCurrentValue(el);
+  el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
   const doc = el.ownerDocument || document;
-  const options = Array.from(doc.querySelectorAll('[role="option"], [role="listbox"] li, .dropdown-item')) as any[];
-  const match = options.find((o) => (o.textContent || "").trim().toLowerCase() === v);
-  if (match) {
-    match.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    return true;
+  const controlledId = el.getAttribute?.("aria-controls") || el.getAttribute?.("aria-owns");
+  const controlledEl = controlledId ? doc.getElementById?.(controlledId) : null;
+  const siblingListbox = el.parentElement?.querySelector?.('[role="listbox"]');
+  const rootsToCheck: ParentNode[] = [];
+  if (controlledEl) rootsToCheck.push(controlledEl);
+  if (siblingListbox && siblingListbox !== controlledEl) rootsToCheck.push(siblingListbox);
+  if (!rootsToCheck.length) {
+    const rootNode = el.getRootNode?.();
+    if (rootNode && rootNode !== doc) rootsToCheck.push(rootNode);
+    rootsToCheck.push(doc);
   }
-  return false;
+
+  let options: any[] = [];
+  for (const r of rootsToCheck) {
+    options = options.concat(
+      Array.from(r.querySelectorAll('[role="option"], [role="listbox"] li, li[data-value], .dropdown-item'))
+    );
+  }
+  const match = options.find((o) => {
+    const txt = (o.textContent || "").trim().toLowerCase();
+    const dv = String(o.getAttribute?.("data-value") || "").trim().toLowerCase();
+    return txt === targetLower || dv === targetLower;
+  });
+
+  if (!match) {
+    return {
+      status: "failed",
+      observedValue: readElementCurrentValue(el),
+      reason: "option-not-found",
+    };
+  }
+
+  match.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  match.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  match.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+  // Genuine post-click verification: require observedText to match targetLower directly
+  // (never treat arbitrary short substrings like "-" or unchanged text as verified).
+  const observedText = readElementCurrentValue(el);
+  const obsLower = observedText.toLowerCase();
+  const selectedAttr = match.getAttribute?.("aria-selected") === "true";
+  const observedMatches =
+    obsLower.length > 0 &&
+    (obsLower === targetLower || (obsLower.includes(targetLower) && observedText !== beforeText));
+
+  if (observedText && observedMatches) {
+    return { status: "verified", observedValue: observedText };
+  }
+  if (selectedAttr) {
+    return { status: "filled", observedValue: (match.textContent || "").trim(), reason: "selected-via-aria" };
+  }
+  return {
+    status: "needs_review",
+    observedValue: observedText,
+    reason: "dropdown-state-unconfirmed",
+  };
 }
 
-/** Apply reviewed mappings with verification. Never clicks submit. */
+/** Apply reviewed mappings with genuine field-level verification. Never clicks submit. */
 export function applyUniversalMappings(
   mappings: UniversalMapping[],
-  options: { overwrite?: boolean; allowSensitive?: boolean; root?: ParentNode } = {}
+  options: {
+    overwrite?: boolean;
+    allowSensitive?: boolean;
+    allowSensitiveFields?: string[];
+    root?: ParentNode;
+  } = {}
 ): ApplyResult {
   const root = options.root || document;
-  const result: ApplyResult = { success: true, filled: 0, verified: 0, total: mappings.length, skipped: [], details: [] };
+  const sensitiveAllowSet = new Set(options.allowSensitiveFields || []);
+  const result: ApplyResult = {
+    success: true,
+    filled: 0,
+    verified: 0,
+    needsReview: 0,
+    failed: 0,
+    total: (mappings || []).length,
+    skipped: [],
+    details: [],
+  };
 
   for (const mapping of mappings || []) {
+    if (mapping.approved === false) {
+      result.skipped.push({ fieldId: mapping.fieldId, reason: "not-approved" });
+      result.details.push({ fieldId: mapping.fieldId, status: "skipped", reason: "not-approved" });
+      continue;
+    }
+
     const el = findElement(mapping.fieldId, root);
     if (!el) {
+      result.failed++;
       result.skipped.push({ fieldId: mapping.fieldId, reason: "field-not-found" });
-      result.details.push({ fieldId: mapping.fieldId, status: "skipped" });
+      result.details.push({ fieldId: mapping.fieldId, status: "failed", reason: "field-not-found" });
       result.success = false;
       continue;
     }
-    if (el.type === "password" || isSensitiveField({ name: el.getAttribute("name") || "", type: el.getAttribute("type") || "", label: labelFor(el) })) {
-      if (!options.allowSensitive) {
+
+    const signals = {
+      name: el.getAttribute("name") || "",
+      id: el.getAttribute("id") || "",
+      type: el.getAttribute("type") || "",
+      label: labelFor(el),
+      ariaLabel: el.getAttribute("aria-label") || "",
+      placeholder: el.getAttribute("placeholder") || "",
+      nearbyText: nearbyText(el),
+      formContext: formContext(el),
+    };
+    if (el.type === "password" || isSensitiveField(signals) || mapping.semantic === "workAuthorization") {
+      const explicitlyAllowed = options.allowSensitive || sensitiveAllowSet.has(mapping.fieldId);
+      if (!explicitlyAllowed) {
+        result.needsReview++;
         result.skipped.push({ fieldId: mapping.fieldId, reason: "sensitive-requires-authorization" });
-        result.details.push({ fieldId: mapping.fieldId, status: "skipped" });
-        result.success = false;
+        result.details.push({
+          fieldId: mapping.fieldId,
+          status: "needs_review",
+          reason: "sensitive-requires-authorization",
+        });
         continue;
       }
     }
-    if (!options.overwrite && String(el.value || "").trim() && el.type !== "checkbox" && el.type !== "radio") {
+
+    const allowOverwrite = mapping.overwrite ?? options.overwrite ?? false;
+    const existing = readElementCurrentValue(el);
+    if (!allowOverwrite && existing.trim() && el.type !== "checkbox" && el.type !== "radio") {
       result.skipped.push({ fieldId: mapping.fieldId, reason: "existing-value-preserved" });
-      result.details.push({ fieldId: mapping.fieldId, status: "skipped" });
-      result.success = false;
+      result.details.push({
+        fieldId: mapping.fieldId,
+        status: "skipped",
+        observedValue: existing,
+        reason: "existing-value-preserved",
+      });
       continue;
     }
 
-    let ok = false;
+    let outcome: { status: FieldVerificationStatus; observedValue: string; reason?: string };
     const type = (el.getAttribute("type") || el.tagName.toLowerCase()).toLowerCase();
-    if (el.tagName === "SELECT") ok = fillSelect(el, mapping.value);
-    else if (type === "radio" || type === "checkbox") ok = fillChoice(el, mapping.value);
-    else if (el.getAttribute("role") === "combobox" || type === "custom") ok = fillCustomDropdown(el, mapping.value);
-    else ok = setValue(el, mapping.value);
+    if (el.tagName === "SELECT") outcome = fillSelect(el, mapping.value);
+    else if (type === "radio" || type === "checkbox") outcome = fillChoice(el, mapping.value);
+    else if (el.getAttribute("role") === "combobox" || type === "custom") {
+      outcome = fillCustomDropdown(el, mapping.value);
+    } else {
+      outcome = setValue(el, mapping.value);
+    }
 
-    if (ok) {
+    if (outcome.status === "verified") {
       result.filled++;
       result.verified++;
-      result.details.push({ fieldId: mapping.fieldId, status: "verified", value: String(mapping.value) });
+    } else if (outcome.status === "filled") {
+      result.filled++;
+    } else if (outcome.status === "needs_review") {
+      result.needsReview++;
+      result.success = false;
     } else {
-      result.skipped.push({ fieldId: mapping.fieldId, reason: "verification-failed" });
-      result.details.push({ fieldId: mapping.fieldId, status: "skipped" });
+      result.failed++;
+      result.skipped.push({ fieldId: mapping.fieldId, reason: outcome.reason || "verification-failed" });
       result.success = false;
     }
+    result.details.push({
+      fieldId: mapping.fieldId,
+      status: outcome.status,
+      value: String(mapping.value ?? ""),
+      observedValue: outcome.observedValue,
+      reason: outcome.reason,
+    });
   }
   return result;
 }
@@ -296,12 +529,14 @@ export function validateMapping(field: UniversalField, value: any): boolean {
 
 export function inaccessibleFrames(root: ParentNode = document): string[] {
   const names: string[] = [];
-  Array.from(root.querySelectorAll("iframe")).forEach((f: any) => {
-    try {
-      if (!f.contentDocument) names.push(f.src || f.name || "unnamed frame");
-    } catch {
-      names.push(f.src || f.name || "cross-origin frame");
-    }
-  });
+  for (const { node } of allRoots(root)) {
+    Array.from(node.querySelectorAll("iframe")).forEach((f: any) => {
+      try {
+        if (!f.contentDocument) names.push(f.src || f.name || "unnamed frame");
+      } catch {
+        names.push(f.src || f.name || "cross-origin frame");
+      }
+    });
+  }
   return names;
 }

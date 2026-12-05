@@ -14,10 +14,20 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 import httpx
 
+from .. import models, services
 from ..config import settings
 from ..core.dependency import get_current_user
+from ..db.session import get_db
 from ..services import ai_providers
-from ..services.ai import AIUnavailableError, chat as ai_chat, ollama_chat
+from ..services.ai import (
+    AIUnavailableError,
+    analyze_job_description,
+    career_assistant_reply,
+    chat as ai_chat,
+    generate_interview_prep,
+    ollama_chat,
+)
+from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["AI Proxy"])
 logger = logging.getLogger(__name__)
@@ -53,29 +63,11 @@ class AITestRequest(BaseModel):
 
 def _validate_trusted_destination() -> None:
     """Reject untrusted/ambiguous upstream destinations before any network call."""
-    parsed = urlsplit(settings.AI_BASE_URL)
-    allowed_hosts = {
-        item.strip().lower()
-        for item in settings.AI_PROXY_ALLOWED_HOSTS.split(",")
-        if item.strip()
-    }
-    host = (parsed.hostname or "").lower()
-    provider = (settings.AI_PROVIDER or "ollama").strip().lower()
-    hosted_provider = provider not in {"ollama", "local"}
-    if (
-        parsed.scheme not in {"http", "https"}
-        or (hosted_provider and parsed.scheme != "https")
-        or (hosted_provider and not (settings.AI_API_KEY or "").strip())
-        or not host
-        or host not in allowed_hosts
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-    ):
+    ok, reason = ai_providers.is_trusted_destination(settings.AI_BASE_URL)
+    if not ok:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="AI provider endpoint is not allowed by server configuration",
+            detail=reason,
         )
 
 
@@ -273,3 +265,127 @@ async def proxy_chat_completions(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="AI provider request failed",
         ) from None
+
+
+class CareerAssistantIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(min_length=1, max_length=4000)
+    job_id: int | None = None
+    job_title: str = Field(default="", max_length=512)
+    job_description: str = Field(default="", max_length=25000)
+    hosted_consent: bool = False
+
+
+class JobAnalysisIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: int | None = None
+    job_title: str = Field(default="", max_length=512)
+    job_description: str = Field(default="", max_length=25000)
+    hosted_consent: bool = False
+
+
+def _enforce_hosted_consent(hosted_consent: bool) -> None:
+    if not ai_providers.is_loopback_provider() and not hosted_consent:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Explicit user consent is required before sending profile or job data to a hosted AI provider.",
+        )
+
+
+def _load_user_profile_dict(db: Session, user_id: int) -> dict:
+    up = (
+        db.query(models.UserProfile)
+        .filter(models.UserProfile.user_id == user_id, models.UserProfile.is_deleted != True)  # noqa: E712
+        .first()
+    )
+    skills = services.work_experience.skill_get_by_user(db, user_id)
+    exps = services.work_experience.work_get_by_user(db, user_id)
+    return {
+        "full_name": getattr(up, "full_name", "") or "",
+        "headline": getattr(up, "headline", "") or "",
+        "location": getattr(up, "location", "") or "",
+        "total_experience_years": getattr(up, "total_experience_years", None),
+        "skills": [s.name for s in skills if getattr(s, "name", None)],
+        "experience": [f"{e.designation} at {e.company}" for e in exps[:5]],
+    }
+
+
+@router.post("/analyze-job")
+async def ai_analyze_job(
+    payload: JobAnalysisIn,
+    current: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _enforce_hosted_consent(payload.hosted_consent)
+    title = payload.job_title
+    desc = payload.job_description
+    if payload.job_id is not None:
+        job = services.job.get_by_id(db, payload.job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        title = title or job.title
+        desc = desc or (job.job_description or "")
+    profile = _load_user_profile_dict(db, current["user"].id)
+    return await analyze_job_description(
+        job_title=title or "Target Role",
+        job_description=desc,
+        profile=profile,
+        user_id=current["user"].id,
+    )
+
+
+@router.post("/skills-gap")
+async def ai_skills_gap(
+    payload: JobAnalysisIn,
+    current: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return await ai_analyze_job(payload=payload, current=current, db=db)
+
+
+@router.post("/interview-prep")
+async def ai_interview_prep(
+    payload: JobAnalysisIn,
+    current: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _enforce_hosted_consent(payload.hosted_consent)
+    title = payload.job_title
+    desc = payload.job_description
+    if payload.job_id is not None:
+        job = services.job.get_by_id(db, payload.job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        title = title or job.title
+        desc = desc or (job.job_description or "")
+    profile = _load_user_profile_dict(db, current["user"].id)
+    return await generate_interview_prep(
+        job_title=title or "Target Role",
+        job_description=desc,
+        profile=profile,
+        user_id=current["user"].id,
+    )
+
+
+@router.post("/career-assistant")
+async def ai_career_assistant(
+    payload: CareerAssistantIn,
+    current: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _enforce_hosted_consent(payload.hosted_consent)
+    job_ctx = payload.job_description
+    if payload.job_id is not None:
+        job = services.job.get_by_id(db, payload.job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        job_ctx = f"{job.title} at {job.company_name or 'Unknown'}\n{job.job_description or ''}"
+    elif payload.job_title:
+        job_ctx = f"{payload.job_title}\n{payload.job_description}"
+    profile = _load_user_profile_dict(db, current["user"].id)
+    return await career_assistant_reply(
+        message=payload.message,
+        profile=profile,
+        job_context=job_ctx,
+        user_id=current["user"].id,
+    )

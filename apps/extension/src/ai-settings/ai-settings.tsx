@@ -92,10 +92,13 @@ export default function AISettings() {
   };
 
   const load = async () => {
-    // Read from chrome.storage.sync (unified configuration key used by all components)
-    const storedBackend = await new Promise<any>((resolve) => chrome.storage.sync.get("backendUrl", resolve));
-    setBackendUrl(storedBackend?.backendUrl || "http://localhost:8000");
-    const storedAI = await new Promise<any>((resolve) => chrome.storage.sync.get("ai_backend_url", resolve));
+    // Read exclusively from chrome.storage.local so credentials/config stay local.
+    const storedLocal: any = await new Promise((resolve) =>
+      chrome.storage.local.get(["backendUrl", "ai_backend_url"], resolve)
+    );
+    setBackendUrl(
+      storedLocal?.ai_backend_url || storedLocal?.backendUrl || "http://localhost:8000"
+    );
     const [r, custom] = await Promise.all([send({ type: "AI_GET_STATE" }), send({ type: "AI_CUSTOM_PROVIDERS" })]);
     if (r?.success) {
       setState(r.data);
@@ -137,11 +140,9 @@ export default function AISettings() {
       notify("Use HTTPS for remote backends. Plain HTTP is allowed only for localhost. Do not send a session token to an untrusted host.", true); return;
     }
     setBusy(true);
-    // Store in chrome.storage.sync (not local) so the URL syncs across devices and all
-    // extension components (popup, background, options, dashboard) read the same key.
-    const saved = await new Promise<void>((resolve) => chrome.storage.sync.set({ backendUrl: normalized }, resolve));
-    // Ensure AI router and all network clients also read the unified key
-    await new Promise<void>((resolve) => chrome.storage.sync.set({ ai_backend_url: normalized }, resolve));
+    await new Promise<void>((resolve) =>
+      chrome.storage.local.set({ backendUrl: normalized, ai_backend_url: normalized }, resolve)
+    );
     let result: any = { success: true };
     if (backendToken.trim()) {
       result = await send({ type: "AI_SET_CREDENTIAL", providerId: "backend_session", apiKey: backendToken.trim() });
@@ -303,6 +304,9 @@ export default function AISettings() {
         <button onClick={() => mutateConfig((c) => { c.activeProvider = providerId; }, "Default provider updated")}>Set as default</button>
         <button onClick={() => mutateConfig((c) => { c.fallbackProvider = providerId; }, "Fallback provider updated")}>Set as fallback</button>
         <button onClick={() => mutateConfig((c) => { c.providers[providerId].enabled = !c.providers[providerId].enabled; }, "Provider enable state updated")}>{providerConfig?.enabled ? "Disable provider" : "Enable provider"}</button>
+        <button onClick={() => mutateConfig((c) => { c.allowPaid = !c.allowPaid; }, "Paid-provider opt-in updated")}>
+          {state?.config?.allowPaid ? "Paid providers: OPTED IN" : "Free-only mode (recommended)"}
+        </button>
       </div>
       {testResult && <div className="msg" style={{ marginTop: 10 }}>
         <b>{testResult.connected ? "Connection successful" : "Connection failed"}</b> · {testResult.message}
@@ -430,10 +434,26 @@ export default function AISettings() {
     </div>
 
     <div className="card">
-      <h2>F. Configuration backup &amp; restore (no secrets)</h2>
+      <h2>F. Configuration backup, local data export &amp; delete</h2>
       <div className="row">
-        <button onClick={exportConfig}>Export configuration</button>
-        <button onClick={() => setShowImport((v) => !v)}>{showImport ? "Cancel import" : "Import configuration"}</button>
+        <button onClick={exportConfig}>Export AI config (no secrets)</button>
+        <button onClick={async () => {
+          const r = await send({ type: "JOBPILOT_DATA_EXPORT" });
+          if (!r?.success) { notify(r?.error || "Data export failed", true); return; }
+          const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url; a.download = `jobpilot-local-data-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+          URL.revokeObjectURL(url);
+          notify("All local profile/job/application data exported.");
+        }}>Export all local data</button>
+        <button onClick={() => setShowImport((v) => !v)}>{showImport ? "Cancel import" : "Import AI config"}</button>
+        <button className="danger" onClick={async () => {
+          if (!window.confirm("Delete all locally stored profile, resumes, jobs, and applications? API keys are cleared separately above.")) return;
+          const r = await send({ type: "JOBPILOT_DATA_DELETE" });
+          if (r?.success) notify("All local user data deleted from chrome.storage.");
+          else notify(r?.error || "Delete failed", true);
+        }}>Delete local user data</button>
       </div>
       {showImport && <div style={{ marginTop: 10 }}>
         <label>Paste a previously exported configuration</label>

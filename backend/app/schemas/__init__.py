@@ -5,14 +5,15 @@ from .application import ApplicationCreate, ApplicationDocumentRead, Application
 from .company import CompanyCreate, CompanyRead, CompanyUpdate
 from .cover_letters import CoverLetterCreate, CoverLetterRead, CoverLetterUpdate
 from .job import (
-    JobBulkCreate, JobCreate, JobDeleted, JobDiscoverIn, JobDiscoverOut, JobList,
-    JobMatchRead, JobRead, JobSearch, JobUpdate, MatchResult,
+    JobBulkCreate, JobBulkCreateOut, JobBulkFailure, JobCreate, JobDeleted, JobDiscoverIn, JobDiscoverOut, JobList,
+    JobMatchRead, JobRead, JobSearch, JobUpdate, MatchResult, RecentlyViewedJobRead,
 )
 from .others import (
     AIUsageRead, AuditLogRead, AutomationTaskCreate, AutomationTaskRead,
     AutomationLogRead, InterviewRecordCreate,
     InterviewRecordRead, JobSearchHistoryCreate, JobSearchHistoryRead, NotificationPreferenceCreate,
     NotificationPreferenceRead, NotificationPreferenceUpdate, NotificationRead,
+    SavedSearchCreate, SavedSearchRead, SavedSearchUpdate,
     ScreeningAnswerCreate, ScreeningAnswerRead, ScreeningQuestionRead,
     ResumeOptimizeIn, ResumeOptimizeOut, CoverLetterGenerateIn, ScreeningAnswersGenerateIn,
     SubscriptionCreate, SubscriptionRead, SubscriptionUpdate, UserIntegrationCreate,
@@ -22,10 +23,14 @@ from .preferences import PreferencesRead, PreferencesUpdate
 from .profile import UserProfileCreate, UserProfileRead, UserProfileUpdate
 from .resumes import ResumeCreate, ResumeRead, ResumeUpdate, ResumeVersionCreate, ResumeVersionRead
 from .skills import CertificationCreate, CertificationRead, SkillCreate, SkillRead, SkillUpdate
-from .user import Token, TokenPayload, UserCreate, UserPublic, UserRead, UserUpdate
+from .user import (
+    ChangePasswordRequest, ForgotPasswordRequest, ResetPasswordRequest,
+    Token, TokenPayload, UserCreate, UserPublic, UserRead, UserUpdate, VerifyEmailConfirmRequest,
+)
 from .work_experience import EducationCreate, EducationRead, WorkExperienceCreate, WorkExperienceRead, WorkExperienceUpdate
 from .analytics import DashboardStatsRead, TrendTrendRead, StatusDistributionRead, MatchScoreDistributionRead, CompanyDistributionRead
-from .scheduled_jobs import ScheduledJobCreate, ScheduledJobRead
+from .scheduled_jobs import ScheduledJobCreate, ScheduledJobRead, ScheduledJobRunRead
+from .saved_jobs import SavedJobCreate, SavedJobRead
 
 __all__ = [
     # base / errors
@@ -40,6 +45,8 @@ __all__ = [
     "JobCreate", "JobUpdate", "JobRead", "JobList", "JobDeleted",
     "JobDiscoverIn", "JobDiscoverOut", "JobMatchRead", "MatchResult",
     "JobBulkCreate", "JobSearch",
+    # saved jobs
+    "SavedJobCreate", "SavedJobRead",
     # scheduled jobs
     "ScheduledJobRead", "ScheduledJobCreate",
     # applications

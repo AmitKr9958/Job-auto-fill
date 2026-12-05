@@ -28,6 +28,14 @@ sys.path = [p for p in sys.path if Path(p).resolve() != _BACKEND]
 # that are missing or too short; CI's explicit values remain authoritative.
 if len(os.environ.get("SECRET_KEY", "")) < 32:
     os.environ["SECRET_KEY"] = "test-only-secret-key-not-for-any-deployment-0123456789"
+os.environ.setdefault(
+    "RESUME_ENCRYPTION_KEY",
+    "test-resume-key-0123456789abcdef0123456789abcdef",
+)
+os.environ.setdefault(
+    "OAUTH_ENCRYPTION_KEY",
+    "test-oauth-key-fedcba9876543210fedcba9876543210",
+)
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("CREATE_ALL_ON_START", "false")
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")

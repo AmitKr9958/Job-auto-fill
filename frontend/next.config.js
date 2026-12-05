@@ -1,84 +1,107 @@
 /** @type {import('next').NextConfig} */
 const path = require("path");
+const { PHASE_PRODUCTION_BUILD } = require("next/constants");
 
-const configuredApi = (process.env.NEXT_PUBLIC_API_URL || "").trim();
-let apiOrigin = "";
-try {
-  apiOrigin = configuredApi ? new URL(configuredApi).origin : "";
-} catch {
-  apiOrigin = "";
+function validateApiUrl(raw, { requireProdUrl, allowLocalHttp }) {
+  const value = (raw || "").trim().replace(/\/+$/, "");
+  if (!value) {
+    if (requireProdUrl) {
+      throw new Error(
+        "Build aborted: NEXT_PUBLIC_API_URL must be configured for production builds (never falls back to localhost)."
+      );
+    }
+    return "";
+  }
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`Invalid NEXT_PUBLIC_API_URL: "${value}" is not a valid URL.`);
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("Invalid NEXT_PUBLIC_API_URL: credentials, query strings, and hashes are forbidden.");
+  }
+  const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback && allowLocalHttp)) {
+    throw new Error(
+      `Invalid NEXT_PUBLIC_API_URL "${value}": HTTPS is required (local HTTP allowed only with ALLOW_INSECURE_LOCAL_API=true in dev/local E2E).`
+    );
+  }
+  if (requireProdUrl && isLoopback && !allowLocalHttp) {
+    throw new Error(
+      `Build aborted: production build cannot target loopback NEXT_PUBLIC_API_URL ("${value}").`
+    );
+  }
+  return parsed.origin;
 }
 
-const isProd = process.env.NODE_ENV === "production";
+module.exports = (phase) => {
+  const isBuild = phase === PHASE_PRODUCTION_BUILD;
+  const isProd = process.env.NODE_ENV === "production";
+  const allowLocalHttp = !isProd || process.env.ALLOW_INSECURE_LOCAL_API === "true";
 
-const connectSources = Array.from(
-  new Set(
-    [
-      "'self'",
-      apiOrigin,
-      // Loopback backends are used for local development and for local
-      // staging runs. They are not remote origins, so they must stay allowed
-      // in production builds too; excluding them made every API call fail
-      // with a CSP violation when NEXT_PUBLIC_API_URL was unset.
-      "http://localhost:8000",
-      "http://127.0.0.1:8000",
-      "http://localhost:11435",
-      "http://127.0.0.1:11435",
-    ].filter(Boolean),
-  ),
-).join(" ");
+  const apiOrigin = validateApiUrl(process.env.NEXT_PUBLIC_API_URL, {
+    requireProdUrl: isBuild,
+    allowLocalHttp,
+  });
 
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-  "img-src 'self' data:",
-  "font-src 'self' data:",
-  "style-src 'self' 'unsafe-inline'",
-  // Next.js emits inline hydration bootstrap scripts. A nonce-based CSP needs
-  // request middleware and is the next hardening step.
-  "script-src 'self' 'unsafe-inline'",
-  `connect-src ${connectSources}`,
-  "worker-src 'self' blob:",
-].join("; ");
+  const connectSources = Array.from(
+    new Set(
+      [
+        "'self'",
+        apiOrigin,
+        // Local Ollama companion runs strictly on loopback port 11435 when opted in by the user.
+        "http://127.0.0.1:11435",
+        "http://localhost:11435",
+        ...(!isProd ? ["http://localhost:8000", "http://127.0.0.1:8000"] : []),
+      ].filter(Boolean),
+    ),
+  ).join(" ");
 
-const nextConfig = {
-  poweredByHeader: false,
-  turbopack: {
-    // Pin Turbopack's module resolution to this app. The repository root is an
-    // npm-workspaces monorepo that also has a (Tailwind v3) node_modules tree;
-    // without this, Next resolves `tailwindcss` from the parent and pulls the
-    // Node-only v3 build into the browser bundle.
-    root: path.resolve(__dirname),
-  },
-  async headers() {
-    const securityHeaders = [
-      { key: "X-Content-Type-Options", value: "nosniff" },
-      { key: "X-Frame-Options", value: "DENY" },
-      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-      {
-        key: "Permissions-Policy",
-        value: "geolocation=(), microphone=(), camera=()",
-      },
-      ...(isProd
-        ? [
-            {
-              key: "Strict-Transport-Security",
-              value: "max-age=63072000; includeSubDomains; preload",
-            },
-          ]
-        : []),
-      { key: "Content-Security-Policy", value: contentSecurityPolicy },
-    ];
-    return [
-      {
-        source: "/:path*",
-        headers: securityHeaders,
-      },
-    ];
-  },
+  const contentSecurityPolicy = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "img-src 'self' data:",
+    "font-src 'self' data:",
+    "style-src 'self' 'unsafe-inline'",
+    "script-src 'self' 'unsafe-inline'",
+    `connect-src ${connectSources}`,
+    "worker-src 'self' blob:",
+  ].join("; ");
+
+  return {
+    poweredByHeader: false,
+    turbopack: {
+      root: path.resolve(__dirname),
+    },
+    async headers() {
+      const securityHeaders = [
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        {
+          key: "Permissions-Policy",
+          value: "geolocation=(), microphone=(), camera=()",
+        },
+        ...(isProd
+          ? [
+              {
+                key: "Strict-Transport-Security",
+                value: "max-age=63072000; includeSubDomains; preload",
+              },
+            ]
+          : []),
+        { key: "Content-Security-Policy", value: contentSecurityPolicy },
+      ];
+      return [
+        {
+          source: "/:path*",
+          headers: securityHeaders,
+        },
+      ];
+    },
+  };
 };
-
-module.exports = nextConfig;

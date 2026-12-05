@@ -34,6 +34,7 @@ const STATUSES = [
   "Interested",
   "Review Required",
   "Applied",
+  "Screening",
   "Interview",
   "Assessment",
   "Offer",
@@ -41,7 +42,16 @@ const STATUSES = [
   "Withdrawn",
 ];
 
-export default function ApplicationsPage() {
+interface ReminderItem {
+  id: number;
+  job_title?: string | null;
+  job_company?: string | null;
+  status: string;
+  reminder_at?: string | null;
+  interview_at?: string | null;
+}
+
+function ApplicationsContent() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [statusFilter, setStatusFilter] = useState("All");
   const [loading, setLoading] = useState(true);
@@ -50,15 +60,19 @@ export default function ApplicationsPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [confirming, setConfirming] = useState<Record<number, boolean>>({});
+  const [eventsMap, setEventsMap] = useState<Record<number, { id: number; event_type: string; payload?: string | null; created_at: string }[]>>({});
+  const [reminders, setReminders] = useState<ReminderItem[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const result = await api<{ items: Application[] }>(
-        "/api/v1/applications?page=1&page_size=100",
-      );
+      const [result, remResult] = await Promise.all([
+        api<{ items: Application[] }>("/api/v1/applications?page=1&page_size=100"),
+        api<ReminderItem[]>("/api/v1/applications/reminders/upcoming?days=30").catch(() => []),
+      ]);
       setApplications(result.items);
+      setReminders(remResult);
       setNotes(
         Object.fromEntries(result.items.map((item) => [item.id, item.notes || ""])),
       );
@@ -117,6 +131,25 @@ export default function ApplicationsPage() {
     }
   }
 
+  async function loadEvents(appId: number) {
+    if (eventsMap[appId]) {
+      setEventsMap((curr) => {
+        const next = { ...curr };
+        delete next[appId];
+        return next;
+      });
+      return;
+    }
+    try {
+      const items = await api<{ id: number; event_type: string; payload?: string | null; created_at: string }[]>(
+        `/api/v1/applications/${appId}/events`,
+      );
+      setEventsMap((curr) => ({ ...curr, [appId]: items }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not load application history.");
+    }
+  }
+
   function exportCsv() {
     const header = ["id", "job_title", "company", "status", "reviewed", "created_at"];
     const rows = filtered.map((item) => [
@@ -151,7 +184,7 @@ export default function ApplicationsPage() {
   );
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Applications"
         description="A deliberate record of what you sent. JobPilot never submits an application on its own."
@@ -187,6 +220,22 @@ export default function ApplicationsPage() {
         </select>
         <span className="text-sm text-slate-500">{filtered.length} shown</span>
       </div>
+
+      {reminders.length > 0 ? (
+        <Card className="mb-4 p-4">
+          <h2 className="text-sm font-semibold text-slate-900">Upcoming follow-ups &amp; interviews ({reminders.length})</h2>
+          <ul className="mt-2 space-y-1 text-xs text-slate-600">
+            {reminders.map((rem) => (
+              <li key={rem.id}>
+                <span className="font-medium text-slate-800">{rem.job_title || `App #${rem.id}`}</span>
+                {rem.job_company ? ` (${rem.job_company})` : ""} · {rem.status}
+                {rem.interview_at ? ` · Interview: ${rem.interview_at.slice(0, 10)}` : ""}
+                {rem.reminder_at ? ` · Reminder: ${rem.reminder_at.slice(0, 10)}` : ""}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       {loading ? (
         <Loading label="Loading applications…" />
@@ -282,8 +331,31 @@ export default function ApplicationsPage() {
                       Mark reviewed
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() => void loadEvents(application.id)}
+                    className={buttonSecondary}
+                  >
+                    {eventsMap[application.id] ? "Hide history" : "History"}
+                  </button>
                 </div>
               </div>
+
+              {eventsMap[application.id] ? (
+                <ul className="mt-3 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">
+                  {eventsMap[application.id].length === 0 ? (
+                    <li>No recorded events yet.</li>
+                  ) : (
+                    eventsMap[application.id].map((ev) => (
+                      <li key={ev.id}>
+                        <span className="font-medium text-slate-800">{ev.event_type}</span> ·{" "}
+                        {ev.created_at.slice(0, 10)}
+                        {ev.payload ? ` — ${ev.payload}` : ""}
+                      </li>
+                    ))
+                  )}
+                </ul>
+              ) : null}
 
               <label className="mt-3 block">
                 <span className="sr-only">Notes</span>
@@ -346,6 +418,14 @@ export default function ApplicationsPage() {
           ))}
         </div>
       )}
+    </>
+  );
+}
+
+export default function ApplicationsPage() {
+  return (
+    <AppShell>
+      <ApplicationsContent />
     </AppShell>
   );
 }

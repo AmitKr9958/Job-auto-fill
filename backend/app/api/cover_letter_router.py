@@ -22,6 +22,28 @@ def _job_or_404(db: Session, job_id: int) -> models.Job:
     return job
 
 
+def _hydrate_candidate_profile(db: Session, user_id: int, supplied: dict | None) -> dict:
+    if supplied and any(v for v in supplied.values()):
+        return supplied
+    profile = db.query(models.UserProfile).filter(
+        models.UserProfile.user_id == user_id,
+        models.UserProfile.is_deleted != True,  # noqa: E712
+    ).first()
+    skills = services.work_experience.skill_get_by_user(db, user_id)
+    exps = services.work_experience.work_get_by_user(db, user_id)
+    return {
+        "full_name": getattr(profile, "full_name", "") or "",
+        "headline": getattr(profile, "headline", "") or "",
+        "location": getattr(profile, "location", "") or "",
+        "total_experience_years": getattr(profile, "total_experience_years", None),
+        "bio_summary": getattr(profile, "bio_summary", "") or "",
+        "skills": [s.name for s in skills if getattr(s, "name", None)],
+        "experience": [
+            f"{e.designation} at {e.company}" for e in exps[:5]
+        ],
+    }
+
+
 @router.get("/me")
 def my_cover_letters(
     current: dict = Depends(dependency.get_current_user),
@@ -45,6 +67,14 @@ def create_cover_letter(
     db: Session = Depends(get_db),
 ):
     _job_or_404(db, payload.job_id)
+    if payload.resume_id is not None:
+        owned = db.query(models.Resume).filter(
+            models.Resume.id == payload.resume_id,
+            models.Resume.user_id == current["user"].id,
+            models.Resume.is_deleted != True,  # noqa: E712
+        ).first()
+        if owned is None:
+            raise HTTPException(status_code=404, detail="Resume not found")
     letter = services.cover_letter_upsert(
         db, current["user"].id, payload.job_id, payload
     )
@@ -76,19 +106,20 @@ async def generate_draft(
 ):
     """Draft a tailored cover letter with the configured AI model."""
     _job_or_404(db, job_id)
+    hydrated_profile = _hydrate_candidate_profile(db, current["user"].id, payload.profile)
     try:
         letter = await services.ai.generate_cover_letter(
             job_title=payload.job_title,
             job_description=payload.job_description,
             company_summary=payload.company_summary,
-            profile=payload.profile or {},
+            profile=hydrated_profile,
             user_id=current["user"].id,
         )
     except Exception as exc:  # pragma: no cover - defensive
-        logger.exception("AI cover letter generation failed: %s", exc)
+        logger.warning("AI cover letter generation failed (%s)", type(exc).__name__)
         raise HTTPException(
             status_code=502, detail="Cover letter generation failed"
-        ) from exc
+        ) from None
 
     record = services.cover_letter_upsert(
         db,

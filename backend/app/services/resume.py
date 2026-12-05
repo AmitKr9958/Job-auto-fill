@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -36,7 +38,11 @@ def resume_generate_version(db: Session, **kwargs) -> models.ResumeVersion:
 def cover_letter_get_by_user_and_job(db: Session, user_id: int, job_id: int) -> Optional[models.CoverLetter]:
     return (
         db.query(models.CoverLetter)
-        .filter(models.CoverLetter.user_id == user_id, models.CoverLetter.job_id == job_id)
+        .filter(
+            models.CoverLetter.user_id == user_id,
+            models.CoverLetter.job_id == job_id,
+            models.CoverLetter.is_deleted != True,  # noqa: E712
+        )
         .first()
     )
 
@@ -72,47 +78,99 @@ def company_upsert(db: Session, name: str, obj_in: schemas.CompanyUpdate) -> mod
 
 
 # ---------------------------------------------------------------------------
-# Resume parsing (PDF / DOCX / TXT)
+# Resume parsing (PDF / DOCX / TXT) — purely in-memory
 # ---------------------------------------------------------------------------
-def parse_resume(file_path: str, file_type: str) -> dict:
-    """Parse a resume file and return structured dict.
-
-    Supports: pdf, docx, txt.
-    Returns dict with keys: full_name, email, phone, headline,
-    summary, skills, experience, education, certifications.
-    """
-    file_path = Path(file_path)
-    if not file_path.exists():
-        raise ValueError(f"Resume file not found: {file_path}")
-
-    ext = file_type if file_type else file_path.suffix.lower().lstrip('.')
+def parse_resume_bytes(data: bytes, file_type: str) -> dict:
+    """Parse raw resume bytes in memory (no plaintext temp files written)."""
+    ext = (file_type or "").lower().lstrip(".")
     text = ""
-    if ext == 'pdf':
+    if ext == "pdf":
         try:
             import pdfplumber
-            with pdfplumber.open(file_path) as pdf:
+
+            with pdfplumber.open(io.BytesIO(data)) as pdf:
                 text = "\n".join((page.extract_text() or "") for page in pdf.pages)
         except Exception:
             from pypdf import PdfReader
-            reader = PdfReader(str(file_path))
+
+            reader = PdfReader(io.BytesIO(data))
             text = "\n".join(page.extract_text() or "" for page in reader.pages)
-    elif ext == 'docx':
+    elif ext == "docx":
         import docx
-        doc = docx.Document(str(file_path))
-        text = "\n".join(p.text for p in doc.paragraphs)
-    elif ext == 'txt':
-        text = file_path.read_text(encoding='utf-8', errors='ignore')
+
+        doc = docx.Document(io.BytesIO(data))
+        parts = [p.text for p in doc.paragraphs if p.text]
+        for table in doc.tables:
+            for row in table.rows:
+                row_txt = " | ".join(c.text.strip() for c in row.cells if c.text.strip())
+                if row_txt:
+                    parts.append(row_txt)
+        text = "\n".join(parts)
+    elif ext == "txt":
+        text = data.decode("utf-8-sig", errors="replace")
     else:
         raise ValueError(f"Unsupported resume file type: {ext}")
 
-    return _extract_sections(text)
+    parsed = _extract_sections(text)
+    parsed["extraction_method"] = "heuristic"
+    parsed["raw_word_count"] = len(re.findall(r"\S+", text))
+    return parsed
+
+
+def parse_resume(file_path: str, file_type: str) -> dict:
+    """Parse a resume file from disk and return structured dict."""
+    path = Path(file_path)
+    if not path.exists():
+        raise ValueError(f"Resume file not found: {path}")
+    ext = file_type if file_type else path.suffix.lower().lstrip(".")
+    return parse_resume_bytes(path.read_bytes(), ext)
+
+
+_HEADING_ALIASES = {
+    "summary": {"summary", "professional summary", "executive summary", "about", "about me", "profile", "career summary", "objective"},
+    "skills": {"skills", "technical skills", "core skills", "key skills", "core competencies", "competencies", "technologies", "tech stack", "proficient in", "tools"},
+    "experience": {"experience", "work experience", "professional experience", "employment", "employment history", "career history", "jobs"},
+    "education": {"education", "education and qualifications", "academic", "academic background", "qualifications", "degree"},
+    "certifications": {"certifications", "certificates", "licenses", "licenses and certifications", "credentials"},
+    "projects": {"projects", "key projects", "selected projects"},
+}
+
+
+def _match_heading(raw_line: str) -> Tuple[Optional[str], str]:
+    """Return (section_name, inline_remainder) when raw_line is a known heading."""
+    cleaned = re.sub(r"^[#*\-\s]+", "", raw_line).strip()
+    if ":" in cleaned:
+        left, right = cleaned.split(":", 1)
+        left_norm = left.strip().lower()
+        for sec, aliases in _HEADING_ALIASES.items():
+            if left_norm in aliases:
+                return sec, right.strip()
+    norm = cleaned.rstrip(":").strip().lower()
+    for sec, aliases in _HEADING_ALIASES.items():
+        if norm in aliases:
+            return sec, ""
+    return None, ""
+
+
+def _split_skills(text: str) -> List[str]:
+    items = re.split(r"[,;|\n•·▪◦]+", text)
+    cleaned: List[str] = []
+    seen: set[str] = set()
+    for raw in items:
+        item = re.sub(r"^[\-\*\s]+", "", raw).strip()
+        if not item or len(item) > 80:
+            continue
+        low = item.lower()
+        if low not in seen:
+            seen.add(low)
+            cleaned.append(item)
+    return cleaned[:50]
 
 
 def _extract_sections(text: str) -> dict:
     """Heuristic extraction of resume sections from raw text."""
-    import re
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    sections = {
+    sections: Dict[str, Any] = {
         "full_name": "",
         "email": "",
         "phone": "",
@@ -124,108 +182,88 @@ def _extract_sections(text: str) -> dict:
         "certifications": [],
     }
 
-    i = 0
-    while i < len(lines):
-        line = lines[i].lower()
+    current_section: Optional[str] = None
+    summary_buf: List[str] = []
+    skill_buf: List[str] = []
+    exp_buf: List[str] = []
+    edu_buf: List[str] = []
+    cert_buf: List[str] = []
 
-        if not sections["full_name"] and not sections["email"] and not sections["phone"]:
-            if len(lines[i]) < 80 and not lines[i].startswith(('#','-','*','|','http','www')):
-                sections["full_name"] = lines[i]
-        elif (
-            # Typical resume header: name on line 1, job title on line 2.
-            # Without this, an unlabelled title line was silently dropped.
-            sections["full_name"] == lines[i - 1]
-            and not sections["headline"]
-            and not sections["email"]
-            and not sections["phone"]
-            and len(lines[i]) < 120
-            and "@" not in line
-            and not re.search(r'\d{3}[\s-]\d{3}[\s-]\d{4}', line)
-            and not re.fullmatch(r'[\d\s\-+().]{7,20}', line)
-        ):
-            sections["headline"] = lines[i]
+    for idx, raw_line in enumerate(lines):
+        low = raw_line.lower()
+        sec, inline = _match_heading(raw_line)
+        if sec is not None:
+            current_section = sec
+            if inline:
+                if sec == "summary":
+                    summary_buf.append(inline)
+                elif sec == "skills":
+                    skill_buf.append(inline)
+                elif sec == "experience":
+                    exp_buf.append(inline)
+                elif sec == "education":
+                    edu_buf.append(inline)
+                elif sec == "certifications":
+                    cert_buf.append(inline)
+            continue
 
-        if not sections["email"] and "@" in line:
-            import re
-            m = re.search(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', line)
+        if not sections["email"] and "@" in low:
+            m = re.search(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", raw_line)
             if m:
                 sections["email"] = m.group(0)
 
-        if not sections["phone"] and ("+" in line or re.search(r'\d{3}[\s-]\d{3}[\s-]\d{4}', line)):
-            import re
-            m = re.search(r'[+]?[\d\s\-().]{7,20}', line)
-            if m and len(m.group(0)) >= 7:
-                sections["phone"] = m.group(0)
+        if not sections["phone"] and ("+" in low or re.search(r"\d{3}[\s-]\d{3}[\s-]\d{4}", low)):
+            m = re.search(r"[+]?[\d\s\-().]{7,20}", raw_line)
+            if m and len(re.sub(r"\D", "", m.group(0))) >= 7:
+                sections["phone"] = m.group(0).strip()
 
-        if not sections["summary"] and i + 1 < len(lines):
-                    next_line = lines[i + 1].lower()
-                    if line in {"objective", "profile", "headline"}:
-                        sections["headline"] = lines[i + 1]
-                        i += 1
-                    elif line in {"summary:", "objective:", "profile:", "summary", "professional summary", "professional summary:"}:
-                        summary_parts = [lines[i + 1]]
-                        i += 1
-                        while i + 1 < len(lines) and not lines[i + 1].lower() in {"experience", "education", "skills", "certifications", "projects"}:
-                            summary_parts.append(lines[i + 1])
-                            i += 1
-                        sections["summary"] = " ".join(summary_parts)
+        if current_section is None:
+            if not sections["full_name"] and "@" not in low and len(raw_line) < 80 and not raw_line.startswith(("#", "-", "*", "|", "http", "www")):
+                sections["full_name"] = raw_line
+                continue
+            if (
+                sections["full_name"]
+                and idx == 1
+                and not sections["headline"]
+                and "@" not in low
+                and len(raw_line) < 120
+                and not re.search(r"\d{3}[\s-]\d{3}[\s-]\d{4}", low)
+                and not re.fullmatch(r"[\d\s\-+().]{7,20}", low)
+            ):
+                sections["headline"] = raw_line
+                continue
+            # Also handle inline "Headline: ..." in header block
+            if not sections["headline"] and low.startswith("headline:"):
+                sections["headline"] = raw_line.split(":", 1)[1].strip()
+                continue
 
-        if line in {"experience", "work experience", "professional experience", "jobs", "employment"}:
-            exp_parts = []
-            i += 1
-            while i < len(lines) and not lines[i].lower() in {"education", "certifications", "skills", "projects", "summary", "objective", "profile"}:
-                if lines[i]:
-                    exp_parts.append(lines[i])
-                i += 1
-            if exp_parts:
-                sections["experience"].append(" ".join(exp_parts))
-            continue
+        if current_section == "summary":
+            summary_buf.append(raw_line)
+        elif current_section == "skills":
+            skill_buf.append(raw_line)
+        elif current_section == "experience":
+            exp_buf.append(raw_line)
+        elif current_section == "education":
+            edu_buf.append(raw_line)
+        elif current_section == "certifications":
+            cert_buf.append(raw_line)
 
-        if line in {"education", "education and qualifications", "qualifications", "academic", "degree"}:
-            edu_parts = []
-            i += 1
-            while i < len(lines) and not lines[i].lower() in {"certifications", "skills", "projects", "experience", "summary", "objective", "profile"}:
-                if lines[i]:
-                    edu_parts.append(lines[i])
-                i += 1
-            if edu_parts:
-                sections["education"].append(" ".join(edu_parts))
-            continue
+    if summary_buf:
+        sections["summary"] = " ".join(summary_buf)
+    if skill_buf:
+        sections["skills"] = _split_skills("\n".join(skill_buf))
+    if exp_buf:
+        sections["experience"] = [" ".join(exp_buf)]
+    if edu_buf:
+        sections["education"] = [" ".join(edu_buf)]
+    if cert_buf:
+        sections["certifications"] = [" ".join(cert_buf)]
 
-        if line in {"skills", "technical skills", "core skills", "proficient in", "key skills"}:
-            skill_parts = []
-            i += 1
-            while i < len(lines) and not lines[i].lower() in {"experience", "education", "certifications", "projects", "summary", "objective", "profile"}:
-                if lines[i]:
-                    skill_parts.append(lines[i])
-                i += 1
-            if skill_parts:
-                sections["skills"] = sections["skills"] + [s.strip() for s in " ".join(skill_parts).split(",")]
-            continue
-
-        if line in {"certifications", "certificates", "credential", "licenses"}:
-            cert_parts = []
-            i += 1
-            while i < len(lines) and not lines[i].lower() in {"skills", "projects", "experience", "education", "summary", "objective", "profile"}:
-                if lines[i]:
-                    cert_parts.append(lines[i])
-                i += 1
-            if cert_parts:
-                sections["certifications"].append(" ".join(cert_parts))
-            continue
-
-        i += 1
-
-    sections["skills"] = sections["skills"][:50]
     return sections
 
 
 def compose_master_profile(user_id: int) -> dict:
-    """Compose the master profile from structured tables.
-
-    Combines: user_profiles, work_experience, education, skills, certifications.
-    Returns a dict with keys: full_name, headline, location, skills, experience, education, certifications.
-    """
+    """Compose the master profile from structured tables."""
     db = Session.object_session()
     if db is None:
         from ..db import session as db_session
@@ -233,27 +271,27 @@ def compose_master_profile(user_id: int) -> dict:
 
     profile = db.query(models.UserProfile).filter(
         models.UserProfile.user_id == user_id,
-        models.UserProfile.is_deleted != True,
+        models.UserProfile.is_deleted != True,  # noqa: E712
     ).first()
 
     work = db.query(models.WorkExperience).filter(
         models.WorkExperience.user_id == user_id,
-        models.WorkExperience.is_deleted != True,
+        models.WorkExperience.is_deleted != True,  # noqa: E712
     ).order_by(desc(models.WorkExperience.start_date)).all()
 
     education = db.query(models.Education).filter(
         models.Education.user_id == user_id,
-        models.Education.is_deleted != True,
+        models.Education.is_deleted != True,  # noqa: E712
     ).order_by(desc(models.Education.end_date)).all()
 
     skills = db.query(models.Skill).filter(
         models.Skill.user_id == user_id,
-        models.Skill.is_deleted != True,
+        models.Skill.is_deleted != True,  # noqa: E712
     ).order_by(models.Skill.name).all()
 
     certifications = db.query(models.Certification).filter(
         models.Certification.user_id == user_id,
-        models.Certification.is_deleted != True,
+        models.Certification.is_deleted != True,  # noqa: E712
     ).order_by(models.Certification.name).all()
 
     return {
@@ -265,4 +303,3 @@ def compose_master_profile(user_id: int) -> dict:
         "education": [f"{e.school} - {e.degree} ({e.field_of_study or ''})" for e in education],
         "certifications": [f"{c.name} ({c.issuer or ''})" for c in certifications],
     }
-

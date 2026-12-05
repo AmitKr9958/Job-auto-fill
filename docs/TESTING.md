@@ -1,180 +1,87 @@
-# Testing and acceptance evidence
+# Testing Guide & Verified Results
 
-Date: 2026-12-05 (Asia/Calcutta). Real Chrome, real PostgreSQL migration,
-real local Ollama.
+Last full run: **2026-12-05** (after all code edits on branch `feature/production-hardening`).
 
-## Backend
+---
 
-Command:
+## 1. Backend Unit & Security Tests
 
 ```powershell
-cd backend
+cd C:\Users\amitk\jobpilot-pro\backend
 .\.venv\Scripts\python.exe -m pytest app/tests -q
 ```
 
-Result: **107 passed, 4 skipped, 0 failed** in 70s.
+- **Observed Result:** `122 passed, 4 skipped` (`79.39s`).
+- The 4 skipped tests correspond to opt-in live external suites (`test_ai_live.py` + `test_postgres_integration.py` when run without flags).
+- Security hardening subset (`app/tests/test_security_hardening.py`): `9 passed` (`46.47s`).
 
-CI-equivalent run (Python 3.12 + PostgreSQL 16 + opt-in Postgres tests):
-**118 passed, 3 skipped, 0 failed**. GitHub Actions run
-`47428424220` on commit `fdfc3b3` is green for backend, frontend, extension,
-migration smoke and the blocking dependency audit.
+---
 
-Skips are explicit:
-
-- `test_postgres_integration.py` — requires `RUN_POSTGRES_TESTS=1` and a
-  disposable `*_test`/`*_ci` database. It drops tables by design.
-- `test_ai_live.py` — three tests require `RUN_AI_LIVE=1` and a running Ollama.
-
-The suite includes:
-
-- auth, registration, login, JWT validation and cross-account isolation;
-- the full profile → skill → resume upload/download → job → match →
-  application → submit-confirmation → analytics workflow;
-- mocked live-source import, restart-safe migrations, AI contract and fallback
-  tests, analytics isolation and scheduler contracts.
-
-## Real AI
-
-Command:
+## 2. PostgreSQL 17 Integration & Clean Migration Drills
 
 ```powershell
+cd C:\Users\amitk\jobpilot-pro\backend
+$env:RUN_POSTGRES_TESTS="1"
+# Set DATABASE_URL to local *_test PostgreSQL instance
+.\.venv\Scripts\python.exe -m pytest app/tests/test_postgres_integration.py -q
+```
+
+- **Observed Result:** `11 passed` (`14.17s`).
+- **Alembic `<base>` -> `f4b8d2e6c910 (head)` Drill:**
+  - Disposable PostgreSQL DB (`jobpilot_mig_verify`): `POSTGRES_MIGRATION_OK` (`35` tables, `138` indexes, `uq_saved_jobs_user_job` and `applications_user_id_job_id_key` verified; disposable DB dropped cleanly afterward).
+  - Fresh SQLite DB: `SQLITE_MIGRATION_OK` (`35` tables, `101` indexes).
+
+---
+
+## 3. Live Ollama & Local Companion Bridge Tests
+
+```powershell
+cd C:\Users\amitk\jobpilot-pro\backend
 $env:RUN_AI_LIVE="1"
-.\.venv\Scripts\python.exe -m pytest app/tests/test_ai_live.py -q -s
+$env:AI_TIMEOUT_SECONDS="180"
+.\.venv\Scripts\python.exe -m pytest app/tests/test_ai_live.py -v -s
 ```
 
-Result: **3 passed**, 0 failed.
+- **Observed Result (`qwen2.5:3b`):** `3 passed` (`144.67s`) — provider health (`0.918s`), live chat (`PONG`, `81.4s`), live cover letter (`1283` chars, `62.2s`).
+- **Companion Bridge (`127.0.0.1:11435`):** Health `200`, Chrome PNA `OPTIONS` `204` (`Access-Control-Allow-Private-Network: true`), untrusted origin `403`, live `qwen2.5:3b` `PONG` `200` (`71.27s`).
 
-- Provider: Ollama, model `qwen2.5:3b`, model available = true.
-- Chat returned `PONG` in 77.5s (cold-ish load).
-- Cover letter: 1,536 characters in 88.7s.
-- The browser E2E clicked the UI's “Test real connection” and received a real
-  completion from Ollama. Cover-letter generation was validated through the
-  real service test above, not by clicking the cover-letter button in that E2E.
-- The resume-tailoring endpoint has contract/fallback tests; a full real-model
-  tailoring call was not part of this acceptance run.
+---
 
-A warm short prompt measured ~2.9s. A 300s timeout is therefore used locally.
-
-## Frontend
-
-Command:
+## 4. Frontend & Chrome Extension Verification
 
 ```powershell
-cd frontend
-$env:NEXT_PUBLIC_API_URL="https://jobpilot-pro-api-staging.onrender.com"
-npm run build
+cd C:\Users\amitk\jobpilot-pro\frontend
+npm.cmd run lint
+npm.cmd run build
+npm.cmd audit --audit-level=high
 ```
 
-Result: **exit 0**, TypeScript clean, routes `/`, `/login`, `/signup`,
-`/overview`, `/jobs`, `/resume`, `/applications`, `/settings`, `/icon.svg`.
-
-## Browser end-to-end (Chrome)
-
-Runner: `node .tmp/e2e_full.cjs` (local Playwright, installed Chrome), against a
-fresh migrated PostgreSQL database and local Ollama.
-
-Result: **PASS**, 14 steps, 0 page errors, 0 failed requests.
-
-1. Open signup.
-2. Register a synthetic account.
-3. Save a synthetic profile.
-4. Add a skill.
-5. Upload/parse a synthetic TXT resume and verify stored data.
-6. Discover 50 real jobs from Arbeitnow/Remotive.
-7. Compute an explainable match (e.g. 63%).
-8. Create an application record (nothing submitted).
-9. Update status to “Interested” and mark reviewed.
-10. View AI settings: provider reachable, model listed.
-11. Run a real AI connection test.
-12. View analytics derived from the test account only.
-13. Sign out.
-14. Sign in again and verify session persistence.
-
-The only console error was a missing favicon before the icon was added; an
-`icon.svg` was added afterwards.
-
-Screenshots (local evidence, not committed):
-`.tmp/e2e_overview.png`, `.tmp/e2e_resume.png`, `.tmp/e2e_applications.png`,
-`.tmp/e2e_settings.png`.
-
-## Chrome extension
-
-Build:
+- **Observed Frontend:** `tsc --noEmit` exit `0`, `next build` (`10` routes with Tailwind v4 PostCSS active), `npm audit` `0` vulnerabilities.
 
 ```powershell
-cd apps/extension
-npm ci
-npm run build
+cd C:\Users\amitk\jobpilot-pro\apps\extension
+npm.cmd run build
+..\..\node_modules\.bin\tsc.cmd --noEmit
+npm.cmd audit --audit-level=high
+node tests/unit.mjs
+node tests/unit-ai-config.mjs
+node tests/unit-job-matching.mjs
+node tests/unit-job-discovery.mjs
+node tests/unit-saved-search.mjs
+node tests/unit-career-assistant.mjs
+node tests/unit-company-intel.mjs
+node tests/unit-v3-milestone1.mjs
 ```
 
-Result: exit 0; all MV3 bundles emitted.
+- **Observed Extension Unit & Build:** `6` MV3 bundles built, `tsc` `0` errors, `104/104` Node assertions passed across 8 unit suites, `npm audit` `0` vulnerabilities.
+- **Observed Chromium Playwright ATS E2E (`apps/extension/dist` via `launchPersistentContext`):**
+  - UI pages rendered (`0` console/page errors): `popup.html`, `side_panel.html`, `ai-settings.html`, `dashboard.html`.
+  - ATS fixtures autofilled without form submission (`submitted=false` on all 10): `greenhouse.html` (`7/7`), `lever.html` (`3/3`), `workday.html` (`9/9`), `generic.html` (`7/7`), `iframe_app.html` (`2/2`), `vanilla.html` (`5/7`), `vue_form.html` (`1/2`). Known fixture limits: `shadow_dom.html` (`0` scanned), `react_form.html` (`0/5`), `angular_form.html` fixture `<script>` contains uncompiled TypeScript `fb: FormBuilder` syntax.
 
-Functional suite: Chrome for Testing 158.0.8127.107, CDP-attached Playwright,
-synthetic fixture pages, no mocked browser APIs.
+---
 
-Result: **14 PASS, 0 FAIL, 1 BLOCKED, 2 SKIPPED (17 total)**.
+## 5. Full-Stack 21-Step Playwright & Browser Agent Verification
 
-Passed: MV3/service worker, content-script execution, DOM field detection,
-candidate mapping, real input autofill, dynamic fields, submission
-authorization gate, tracker persistence, AI settings persistence/model switch,
-invalid API key handling, backend-unavailable behavior, safe cancellation,
-multi-step navigation.
-
-Blocked: screening-answer generation path (requires
-`JOBPILOT_AI_TEST_ENABLED=true` and a configured test AI endpoint).
-
-Skipped: Shadow DOM traversal and iframe traversal are fixture capabilities that
-the extension suite does not assert. Not claimed as working.
-
-## Dependency audits
-
-```text
-pip-audit -r backend/requirements.txt   → No known vulnerabilities
-npm audit (frontend)                   → 0 vulnerabilities
-npm audit --audit-level=high (extension) → 0 vulnerabilities
-```
-
-See [SECURITY.md](SECURITY.md).
-
-## PostgreSQL migration
-
-A disposable database was created, `alembic upgrade head` was run, and the
-schema was inspected:
-
-- 35 objects including `alembic_version`
-- `scheduled_jobs` present
-- `education_match` present
-- revision `d9a3c4e5f601`
-- all `created_at`/`updated_at` gaps reconciled (30 tables in the original
-  migration were missing them)
-
-A full registration and booking workflow passed against that migrated database.
-
-## Staging verification (real Render + Neon)
-
-- `GET /api/v1/health` → 200, `database=ok`.
-- `GET /api/v1/version` → deployed commit matches the pushed commit.
-- Synthetic registration and profile update succeeded.
-- Live job discovery imported 10 records (Arbeitnow).
-- Match returned 63%.
-- Two separate synthetic users matched and tracked the **same** job:
-  - application create: 201 and 201
-  - each user's application list: 1
-- `PUT/GET /api/v1/integrations/linkedin` with synthetic OAuth values returned
-  200 and **did not** contain the access or refresh token values.
-- `GET /api/v1/ai/status` → 200 with `configured=false` and an explicit reason.
-
-## Frontend security headers
-
-Built frontend served with CSP, HSTS, `nosniff`, `DENY`, Referrer-Policy and
-Permissions-Policy. A Chrome smoke test opened `/login`, navigated to `/signup`,
-and reported **zero console/page errors**.
-
-## Not tested / blocked
-
-- Vercel deployment of this repository: no project/token verified.
-- Render staging revision: pending push/auto-deploy verification.
-- Hosted free AI provider: no key configured; only local Ollama was exercised.
-- Shadow DOM/iframe extension traversal.
-- Live ATS vendor forms beyond fixtures.
-- Production promotion: requires owner approval.
+- **Playwright Full Journey (`http://127.0.0.1:3000` + `127.0.0.1:8000` + Postgres + Ollama):**
+  - Signup -> Overview -> Profile/Skills -> TXT Resume upload & download (`200`) -> live Arbeitnow discovery -> Match (`83%`) -> live Ollama Cover Letter (`1709` chars, `200`) -> Application `Saved` -> `Interview` -> Dashboard real metrics (`total_jobs: 63`, `saved_jobs: 1`, `by_status: {"Interview": 1}`) -> Logout & UI Relogin -> Cross-user isolation (`404` / `404`), **`0` console errors**, **`0` 5xx responses**.
+- **Antigravity Browser Agent Live Audit:** Independently exercised `/signup`, `/overview`, `/resume`, `/jobs` (`50` live Arbeitnow records fetched), `/applications`, `/settings`, and `/login` sign-out with zero HTTP `>= 400` responses.

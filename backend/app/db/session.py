@@ -11,23 +11,28 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
-from backend.app.config import settings  # noqa: E402
+from ..config import settings  # noqa: E402
 from urllib.parse import urlparse, urlunparse
 
 # Synchronous engine (for Alembic + sync scripts) + async engine (for the app).
 _settings = settings
 _db_url = _settings.DATABASE_URL
+if _db_url.startswith("postgres://"):
+    _db_url = "postgresql+psycopg2://" + _db_url[len("postgres://"):]
 
 if _db_url.startswith("sqlite"):
     # sync: plain sqlite:///..., async: sqlite+aiosqlite:///...
     _sync_url = _db_url.replace("+aiosqlite", "")
     _async_url = _db_url if "+aiosqlite" in _db_url else "sqlite+aiosqlite://" + _db_url.split("sqlite://", 1)[1]
+    _sync_connect_args = {"check_same_thread": False}
 else:
     _sync_url = _db_url
     _async_url = _db_url.replace("+psycopg2", "+asyncpg") if "+psycopg2" in _db_url else _db_url
+    _sync_connect_args = {}
 
 engine = create_engine(
     _sync_url,
+    connect_args=_sync_connect_args,
     pool_pre_ping=True,
     pool_recycle=3600,
     echo=settings.ENVIRONMENT == "development",

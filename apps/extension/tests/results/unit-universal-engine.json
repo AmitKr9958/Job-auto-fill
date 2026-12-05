@@ -1,0 +1,22 @@
+[
+  {
+    "name": "field-classifier: sensitive EEO/visa/work-auth fields flagged for approval",
+    "passed": true
+  },
+  {
+    "name": "field-classifier: validates email, url, experience, and phone cleanly",
+    "passed": true
+  },
+  {
+    "name": "ats-adapters: reports explicit support levels and limitations",
+    "passed": true
+  },
+  {
+    "name": "storage: stores profile and jobs in chrome.storage.local, never sync, and caps job history",
+    "passed": true
+  },
+  {
+    "name": "bundle security: dist JS contains no chrome.storage.sync calls, .submit() auto-clicks, or hardcoded PII",
+    "passed": true
+  }
+]

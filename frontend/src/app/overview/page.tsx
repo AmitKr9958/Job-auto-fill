@@ -73,25 +73,27 @@ interface AIStatus {
   error?: string;
 }
 
-export default function OverviewPage() {
+function OverviewContent() {
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [applications, setApplications] = useState<ApplicationRow[]>([]);
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [ai, setAi] = useState<AIStatus | null>(null);
+  const [reminders, setReminders] = useState<{ id: number; job_title?: string | null; status: string; reminder_at?: string | null; interview_at?: string | null }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    const [analyticsResult, applicationsResult, jobsResult, profileResult, aiResult] =
+    const [analyticsResult, applicationsResult, jobsResult, profileResult, aiResult, remResult] =
       await Promise.allSettled([
         api<Analytics>("/api/v1/analytics/dashboard"),
         api<{ items: ApplicationRow[] }>("/api/v1/applications?page=1&page_size=5"),
         api<{ items: JobRow[] }>("/api/v1/jobs?page=1&page_size=5"),
         api<Profile>("/api/v1/users/me/profile"),
         api<AIStatus>("/api/v1/ai/status"),
+        api<{ id: number; job_title?: string | null; status: string; reminder_at?: string | null; interview_at?: string | null }[]>("/api/v1/applications/reminders/upcoming?days=30"),
       ]);
 
     if (analyticsResult.status === "fulfilled") setAnalytics(analyticsResult.value);
@@ -101,6 +103,7 @@ export default function OverviewPage() {
     if (profileResult.status === "fulfilled") setProfile(profileResult.value);
     if (aiResult.status === "fulfilled") setAi(aiResult.value);
     else setAi(null);
+    if (remResult.status === "fulfilled") setReminders(remResult.value);
 
     const failures = [
       analyticsResult,
@@ -132,7 +135,7 @@ export default function OverviewPage() {
       : "—";
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Overview"
         description="Everything here is calculated from your own records. No sample metrics."
@@ -293,11 +296,34 @@ export default function OverviewPage() {
                 </Link>
               </Card>
 
+              {analytics?.applications?.by_status && Object.keys(analytics.applications.by_status).length > 0 ? (
+                <Card className="p-4">
+                  <h2 className="font-semibold">Application pipeline breakdown</h2>
+                  <dl className="mt-3 space-y-1.5 text-sm">
+                    {Object.entries(analytics.applications.by_status).map(([st, cnt]) => (
+                      <div key={st} className="flex justify-between gap-2">
+                        <dt className="text-slate-600">{st}</dt>
+                        <dd className="font-medium tabular-nums">{cnt}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </Card>
+              ) : null}
+
               <Card className="p-4">
                 <div className="flex items-center gap-2">
                   <CalendarClock className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-                  <h2 className="font-semibold">Next best actions</h2>
+                  <h2 className="font-semibold">Upcoming reminders &amp; actions</h2>
                 </div>
+                {reminders.length > 0 ? (
+                  <ul className="mt-2 space-y-1 text-xs text-slate-700">
+                    {reminders.slice(0, 4).map((r) => (
+                      <li key={r.id}>
+                        <b>{r.job_title || `App #${r.id}`}</b> · {r.status} ({(r.interview_at || r.reminder_at || "").slice(0, 10)})
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 <ol className="mt-3 space-y-2 text-sm text-slate-600">
                   <li className="flex gap-2">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
@@ -346,6 +372,14 @@ export default function OverviewPage() {
           </Card>
         </div>
       )}
+    </>
+  );
+}
+
+export default function OverviewPage() {
+  return (
+    <AppShell>
+      <OverviewContent />
     </AppShell>
   );
 }

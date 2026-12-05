@@ -44,8 +44,16 @@ export function validateCustomProvider(input: any): CustomProviderDescriptor {
   if (!/^[a-z0-9_-]{3,32}$/i.test(id)) throw new Error("Provider ID must be 3–32 letters, numbers, _ or -.");
   if (BUILTIN_IDS.has(id)) throw new Error("That provider ID is reserved. Edit the built-in provider instead.");
   if (!label || label.length > 60) throw new Error("Provider name is required (max 60 characters).");
-  if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) throw new Error("Base URL must be a valid http(s) URL.");
-  if (baseUrl.includes("://") && !/^https?:\/\//i.test(baseUrl)) throw new Error("Base URL must use http or https.");
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error("Base URL must be a valid URL.");
+  }
+  const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
+    throw new Error("Use HTTPS for remote custom providers (plain HTTP is allowed only for localhost/127.0.0.1).");
+  }
 
   const auth = ["none", "bearer", "x-api-key", "query-key"].includes(input.auth) ? input.auth : "bearer";
   const chatStyle = ["openai", "anthropic", "gemini"].includes(input.chatStyle) ? input.chatStyle : "openai";

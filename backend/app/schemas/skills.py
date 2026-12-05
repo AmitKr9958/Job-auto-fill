@@ -4,7 +4,20 @@ from typing import Optional
 
 
 
-from pydantic import BaseModel, Field, ConfigDict
+from urllib.parse import urlsplit
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+
+
+def _validate_http_url(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    s = v.strip()
+    if not s:
+        return None
+    parsed = urlsplit(s)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("URL must use http:// or https://")
+    return s
 
 
 
@@ -44,6 +57,8 @@ class CertificationCreate(BaseModel):
     credential_url: Optional[str] = None
     description: Optional[str] = None
 
+    _check_url = field_validator("credential_url", mode="before")(_validate_http_url)
+
 
 class CertificationUpdate(BaseModel):
     name: Optional[str] = None
@@ -52,6 +67,8 @@ class CertificationUpdate(BaseModel):
     expiry_date: Optional[str] = None
     credential_url: Optional[str] = None
     description: Optional[str] = None
+
+    _check_url = field_validator("credential_url", mode="before")(_validate_http_url)
 
 
 class CertificationRead(BaseModel):

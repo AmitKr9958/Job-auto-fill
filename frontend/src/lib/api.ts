@@ -24,11 +24,21 @@ export class ApiError extends Error {
 
 export function apiBase(): string {
   const configured = (process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
-  if (configured) return configured;
-  if (typeof window !== "undefined") {
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return configured;
+      }
+    } catch {
+      return "";
+    }
+  }
+  // Never embed a localhost/127.0.0.1 fallback inside production bundles.
+  if (process.env.NODE_ENV === "development" && typeof window !== "undefined") {
     const host = window.location.hostname;
     if (host === "localhost" || host === "127.0.0.1") {
-      return "http://127.0.0.1:8000";
+      return `http://${host}:8000`;
     }
   }
   return "";
@@ -121,15 +131,73 @@ export async function api<T>(
     window.clearTimeout(timer);
   }
 
-  if (response.status === 401) {
+  if (response.status === 401 && !path.startsWith("/api/v1/auth/login")) {
+    const hadToken = Boolean(getToken());
     clearSession();
-    window.dispatchEvent(new Event("jobpilot:unauthorized"));
+    window.dispatchEvent(new CustomEvent("jobpilot:unauthorized", { detail: { hadToken } }));
   }
   if (!response.ok) {
     throw new ApiError(response.status, await parseError(response));
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+export async function downloadAuthenticatedFile(
+  path: string,
+  fallbackFilename: string,
+  timeoutMs = 60_000,
+): Promise<void> {
+  const base = apiBase();
+  if (!base) {
+    throw new ApiError(
+      0,
+      "The backend URL is not configured. Set NEXT_PUBLIC_API_URL for this deployment.",
+    );
+  }
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      headers,
+      signal: controller.signal,
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new ApiError(0, "Download timed out.");
+    }
+    throw new ApiError(0, "Cannot reach the backend for download.");
+  } finally {
+    window.clearTimeout(timer);
+  }
+
+  if (response.status === 401) {
+    const hadToken = Boolean(getToken());
+    clearSession();
+    window.dispatchEvent(new CustomEvent("jobpilot:unauthorized", { detail: { hadToken } }));
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseError(response));
+  }
+
+  const disp = response.headers.get("Content-Disposition") || "";
+  const match = disp.match(/filename="?([^";]+)"?/i);
+  const filename = (match?.[1] || fallbackFilename).replace(/[/\\]/g, "_");
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function loginRequest(email: string, password: string) {

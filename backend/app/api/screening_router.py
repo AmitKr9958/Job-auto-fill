@@ -30,17 +30,33 @@ async def draft_screening_answers(job_id: int, payload: schemas.ScreeningAnswers
     job = services.job_get_by_id(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    profile = payload.profile
+    if not (profile and any(v for v in profile.values())):
+        user_id = current["user"].id
+        up = db.query(models.UserProfile).filter(
+            models.UserProfile.user_id == user_id,
+            models.UserProfile.is_deleted != True,  # noqa: E712
+        ).first()
+        skills = services.work_experience.skill_get_by_user(db, user_id)
+        exps = services.work_experience.work_get_by_user(db, user_id)
+        profile = {
+            "full_name": getattr(up, "full_name", "") or "",
+            "headline": getattr(up, "headline", "") or "",
+            "total_experience_years": getattr(up, "total_experience_years", None),
+            "skills": [s.name for s in skills if getattr(s, "name", None)],
+            "experience": [f"{e.designation} at {e.company}" for e in exps[:5]],
+        }
     try:
         answers = await services.ai.generate_screening_answers(
             job_title=job.title,
             job_description=job.job_description or "",
-            profile=payload.profile or {},
+            profile=profile,
             questions=payload.questions,
             user_id=current["user"].id,
         )
     except Exception as exc:  # pragma: no cover - defensive
-        logger.exception("AI screening answers failed: %s", exc)
-        raise HTTPException(status_code=502, detail="Screening answers generation failed") from exc
+        logger.warning("AI screening answers failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Screening answers generation failed") from None
     return answers
 
 

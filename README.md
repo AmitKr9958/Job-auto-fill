@@ -46,7 +46,7 @@ Neon PostgreSQL
 - `backend/` — FastAPI, SQLAlchemy, Alembic, 100+ tests.
 - `frontend/` — Next.js 16 App Router dashboard (login, overview, jobs,
   resume studio, applications, AI settings).
-- `apps/extension/` — Chrome Manifest V3 extension (TypeScript + esbuild).
+- `apps/extension/` — Chrome Manifest V3 extension (TypeScript + Vite).
 - `docs/` — architecture, security, testing, deployment and rollback notes.
 
 ## Quick start
@@ -155,9 +155,12 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Execution plan](docs/ANTIGRAVITY_EXECUTION_PLAN.md)
 - [Installation](docs/INSTALLATION.md)
 - [Local Ollama](docs/LOCAL_OLLAMA_SETUP.md)
+- [AI configuration](docs/AI_CONFIGURATION.md)
 - [AI provider configuration](docs/AI_PROVIDER_CONFIGURATION.md)
+- [Free AI model benchmark](docs/FREE_AI_MODEL_BENCHMARK.md)
 - [API reference](docs/API_REFERENCE.md)
 - [Security](docs/SECURITY.md)
 - [Testing](docs/TESTING.md)
@@ -165,4 +168,5 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - [Rollback](docs/ROLLBACK.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [MCP integrations](docs/MCP_INTEGRATIONS.md)
+- [Production readiness baseline](docs/PRODUCTION_READINESS_BASELINE.md)
 - [Production readiness report](docs/PRODUCTION_READINESS_REPORT.md)

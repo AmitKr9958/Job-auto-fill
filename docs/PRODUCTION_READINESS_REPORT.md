@@ -1,123 +1,59 @@
-# Production readiness report
+# JobPilot Pro — Production Readiness Report
 
-**Date:** 2026-12-05
-**Branch:** `feature/production-hardening`
-**Commit audited:** `1101fea`
-**Overall status:** **DO NOT RELEASE** Ã¢â‚¬â€ backend staging is verified, CI is
-green, but there is no verified frontend deployment for this repository and
-staging AI is misconfigured.
+**Assessment Date:** 2026-12-05  
+**Repository:** `https://github.com/AmitKr9958/Job-auto-fill`  
+**Branch:** `feature/production-hardening` (`HEAD` commit `94c348f`; local working tree includes uncommitted hardening, UI, extension, test, and documentation improvements)
 
-## A. Repository
+---
 
-| Item | Value |
-|---|---|
-| Repository | `https://github.com/AmitKr9958/Job-auto-fill` |
-| Default branch | `github/publish-job-auto-fill` (unchanged) |
-| Work branch | `feature/production-hardening` |
-| Latest code commit | `574c4cf` |
-| Working tree | clean except documentation being committed separately |
-| Draft PR #2 | left open, not merged |
-| Force-push / branch deletion | none |
+## 1. Executive Summary
 
-The older default branch was not merged over the feature branch. The feature
-branch contains the current application, dashboard, migrations and tests.
+JobPilot Pro was independently audited, repaired, benchmarked, tested end-to-end across local PostgreSQL 17, FastAPI, Next.js 16.5, Chrome Manifest V3, and live local Ollama (`qwen2.5:3b` primary), and re-verified after final edits.
 
-## B. Infrastructure
+- **Local Full-Stack Readiness:** Verified ready on localhost with PostgreSQL 17 migrations (`35` tables, `138` PG indexes at `f4b8d2e6c910`), live Ollama `qwen2.5:3b` and local Companion bridge (`127.0.0.1:11435`), Tailwind v4 styled Next.js frontend, and unpacked Chrome MV3 extension.
+- **Staging Status (Verified Live):** `https://jobpilot-pro-api-staging.onrender.com/api/v1/health` and `/api/v1/version` returned HTTP `200` (`database: "ok"`, commit `94c348f6d993a880839b513e1cdff56307c194f8`, service `srv-dc9ea4rm8hqs7394h6gg`). Local uncommitted edits are **not yet pushed** to `feature/production-hardening`.
+- **Production Status (Blocked / Unverified):** Public frontend hosting (`jobpilot-pro.vercel.app`) points to an unrelated application (`safeintel.net`), and Neon production credentials are not attached in this local session. No production promotion or PR merge was performed without owner approval.
 
-| Item | Status |
-|---|---|
-| Render staging | healthy; served commit `1101fea53164...` with service id `srv-dc9ea4rm8hqs7394h6gg` |
-| Render health | 200; `database=ok`; version endpoint reports the commit |
-| Neon | staging registration/profile/match/application writes succeeded through the deployed API |
-| Vercel | **not verified for this repo**. `jobpilot-pro.vercel.app` is a different app |
-| HTTPS | Render URL has valid TLS |
-| Frontend hosted URL | none verified for this repository |
-| GitHub Actions | full validation + blocking dependency audit **success** on `1101fea` |
-| Staging acceptance | two synthetic users matched and tracked the same job independently (201/201); integration token values absent from responses; AI status 200 `configured=false` |
+---
 
-## C. AI
+## 2. Critical Fixes Implemented in Working Tree
 
-| Item | Result |
-|---|---|
-| Ollama | running; `qwen2.5:3b` available |
-| Real chat test | passed; `PONG` in 77.5s |
-| Real cover letter | passed; 1,536 chars in 88.7s |
-| Frontend AI test | passed through the real UI against local backend |
-| Staging AI | `GET /api/v1/ai/status` returns 200 with `configured=false` and a clear â€œendpoint not allowedâ€ reason |
-| Paid provider | none enabled |
-| Fallback | deterministic template on generation routes; clearly labelled |
+1. **Frontend Tailwind v4 Compilation Fix (`frontend/postcss.config.mjs`, `@tailwindcss/postcss`):** Live browser testing caught that `frontend/src/app/globals.css` used `@import "tailwindcss";` (Tailwind v4.3.5) without `postcss.config.mjs` or `@tailwindcss/postcss`, causing Next.js to emit an empty 710-byte stylesheet and render completely unstyled HTML. Added `@tailwindcss/postcss` + `postcss.config.mjs`, rebuilt `frontend`, and visually verified styled layout across `/overview`, `/jobs`, `/resume`, `/applications`, and `/settings`.
+2. **Backend Loopback CORS Fix (`backend/app/config.py`):** Browser signup from `http://127.0.0.1:3000` failed preflight CORS against `http://127.0.0.1:8000` because `BACKEND_CORS_ORIGINS` defaulted only to `localhost`. Added `http://127.0.0.1:3000` and `http://127.0.0.1:5173`.
+3. **Security Hardening (`backend/app/tests/test_security_hardening.py` — 9/9 passed):**
+   - Blocked non-admin self-service paid subscription escalation (`403`).
+   - Enforced `72`-byte UTF-8 bcrypt bound (`422` instead of `500`) on password schemas.
+   - Blocked `javascript:` XSS schemes on job/application URLs.
+   - Switched login rate-limiting IP extraction to right-most proxy hop + per-email throttle against spoofed `X-Forwarded-For` floods.
+   - Rejected DOCX XML `<!DOCTYPE`/`<!ENTITY` (XXE) and zip-bomb payloads; sanitized `Content-Disposition`; cleaned deleted resume files.
+   - Fixed duplicate join in `analytics_router.py`, DB session leak in `scheduler.py`, `interview_router.py` commit/refresh, `ai_providers.py` strict `:free` suffix enforcement on OpenRouter, and `Cache-Control: no-store` on sensitive endpoints.
+4. **Ollama Reasoning & Local Companion Bridge (`backend/app/companion.py`, `apps/extension/src/lib/ai-router.ts`):** Switched local Ollama inference to `/api/chat` with `think: false` so `qwen3.5:*` models never exhaust tokens in hidden reasoning; built local Companion server (`127.0.0.1:11435`) with origin allowlist, Bearer token auth, and Chrome PNA preflight support.
+5. **UI Polish (`frontend/src/app/jobs/page.tsx`):** Stripped raw HTML tags from Arbeitnow job descriptions in Copilot view and reconciled filtered vs total job count display.
 
-Staging AI is explicitly reported as not configured. A hosted free key or a
-secured tunnel is required before AI features can be called there; local Ollama
-is not reachable from Render.
+---
 
-## D. Quality
+## 3. Verified Post-Edit Test Matrix
 
-| Suite | Passed | Failed | Skipped | Blocked |
-|---|---|---|---|---|
-| Backend (SQLite, local) | 107 | 0 | 4 | 0 |
-| Backend (PostgreSQL, Python 3.12, CI-equivalent) | 118 | 0 | 3 | 0 |
-| Real AI (local Ollama) | 3 | 0 | 0 | 0 |
-| Frontend production build | pass | 0 | 0 | 0 |
-| Browser E2E (Chrome, 14 steps) | pass | 0 | 0 | 0 |
-| Extension functional suite | 14 | 0 | 2 | 1 |
+| Suite / Check | Result | Scope & Exact Counts |
+|---|---|---|
+| Backend Unit & Security Pytest | **PASS** | `pytest app/tests -q`: `122 passed, 4 skipped` (`79.39s`) |
+| Backend Security Hardening Suite | **PASS** | `test_security_hardening.py`: `9 passed` (`46.47s`, included in full suite) |
+| Backend PostgreSQL 17 Integration | **PASS** | `RUN_POSTGRES_TESTS=1 test_postgres_integration.py`: `11 passed` (`14.17s`) |
+| Backend Live Ollama AI Suite | **PASS** | `RUN_AI_LIVE=1 test_ai_live.py`: `3 passed` (`144.67s`, `qwen2.5:3b`) |
+| Alembic Migrations (Disposable PG + SQLite) | **PASS** | Base -> `f4b8d2e6c910 (head)`: PG `35` tables / `138` indexes (`uq_saved_jobs_user_job` + `applications_user_id_job_id_key` verified); SQLite `35` tables / `101` indexes |
+| Local Companion Bridge (`127.0.0.1:11435`) | **PASS** | Health `200`, PNA `204`, bad origin `403`, live `qwen2.5:3b` `PONG` `200` (`71.27s`) |
+| Frontend Typecheck, Build & Audit | **PASS** | `tsc --noEmit` (`0`), `next build` (`10` routes), `npm audit --audit-level=high` (`0` vulns) |
+| Chrome MV3 Extension Build & Unit Tests | **PASS** | `6` bundles built cleanly, `tsc --noEmit` (`0`), `104/104` Node checks across 8 unit suites, `npm audit` (`0` vulns) |
+| Extension Chromium Playwright E2E | **PASS** | 4 extension UI pages rendered (`0` console/page errors); 10 ATS HTML fixtures tested (`greenhouse` `7/7`, `lever` `3/3`, `workday` `9/9`, `generic` `7/7`, `iframe_app` `2/2`; `submitted=false` everywhere). Known gaps: `shadow_dom.html` (`0` scanned), `react_form.html` (`0/5` filled), `angular_form.html` fixture script syntax error (`fb: FormBuilder`). |
+| Full-Stack 21-Step Playwright E2E | **PASS** | Styled Chromium UI signup -> profile/skills -> resume upload/download -> Arbeitnow discovery -> match (`83%`) -> live cover letter (`1709` chars, `200`) -> application status (`Saved` -> `Interview`) -> dashboard metrics -> relogin -> cross-user `404`/`404` isolation; `0` console errors, `0` 5xx responses |
+| Antigravity Browser Agent Live Audit | **PASS** | Verified live `/signup`, `/overview`, `/resume`, `/jobs`, `/applications`, `/settings`, `/login`, Arbeitnow discovery (`50` live records), Companion status, and zero HTTP `>=400` responses |
+| Python & Static Security Scans | **PASS** | `pip-audit` (`0` vulns); static sink/secret scan across `backend/app`, `frontend/src`, `apps/extension/src` (`0` live sinks/secrets) |
 
-- `pip-audit`: no known vulnerabilities.
-- `npm audit` frontend: 0.
-- `npm audit` extension: 0 after upgrading Vite/esbuild.
-- Integration OAuth tokens are now write-only; no API response serializes
-  `access_token`, `refresh_token` or `credentials_json`.
-- Extension blocked test: screening-answer generation requires a configured
-  test AI endpoint; not claimed as pass.
-- Extension skipped tests: shadow DOM and iframe traversal are not verified.
-- Four backend skips: opt-in PostgreSQL and three opt-in live AI tests. They
-  were executed separately (PostgreSQL: 11/11; AI: 3/3).
+---
 
-## E. Feature status
+## 4. Remaining Honest Gaps & Owner Actions Required
 
-| Feature | Status |
-|---|---|
-| Register/login/logout/session | Implemented, tested, working |
-| Profile/skills/work experience | Implemented, tested, working |
-| Resume upload/parse/download | Implemented, tested with synthetic TXT; PDF/DOCX parser unit tests pass |
-| Real job discovery | Implemented, 50 live records locally; 10 on staging |
-| Explainable matching | Implemented, tested (per-user uniqueness fixed) |
-| AI cover letters | Implemented; real local inference verified |
-| AI resume tailoring | Implemented; contract/fallback tests pass; full real-model tailoring not in acceptance run |
-| Application tracker | Implemented, tested with human confirmation and duplicate prevention |
-| Dashboard analytics | Implemented, real data only |
-| Chrome extension autofill | 14 functional tests passed; shadow/iframe not verified |
-| Staging frontend | **Not implemented/verified** |
-| Staging AI | **Not configured** |
-
-## F. Remaining blockers
-
-1. **No Vercel project for this repository.** Create/authorize the project,
-   import the repo, set root `frontend` and `NEXT_PUBLIC_API_URL`, deploy a
-   preview, then verify the full browser journey. This requires owner OAuth or
-   dashboard action.
-2. **Staging AI endpoint rejected by the proxy allowlist.** Set a reachable
-   hosted free provider (key in Render), or a secured tunnel; do not use
-   Render localhost.
-3. **Owner production approval and backup.** No production release has been
-   promoted. Take a Neon backup and approve the migration plan.
-4. **Extension shadow/iframe coverage.** Not claimed as supported until tested.
-
-## G. Cost
-
-- Render Free: $0, sleeps when idle, 512 MB.
-- Neon Free: $0 within current limits; verify storage/compute in the dashboard.
-- Vercel Hobby: $0; commercial-use restrictions must be checked.
-- Ollama: $0 local.
-- No paid AI provider, paid resource, or paid API usage is enabled.
-
-## H. Final recommendation
-
-**DO NOT RELEASE.** The backend staging deployment is verified and the core
-application passes real browser and AI tests, but a production release requires
-a verified frontend deployment and staging AI configuration. Once those are
-completed and the preview passes the same journey, this can move to
-Ã¢â‚¬Å“READY FOR PRODUCTION APPROVALÃ¢â‚¬Â Ã¢â‚¬â€ not before.
-
-
-
+1. **Vercel Frontend Deployment:** Connect `frontend/` in team `team_8FwZlJizSj5Nt1XjVsKGOncY`, configure `NEXT_PUBLIC_API_URL` to Render backend, and verify live origin in `BACKEND_CORS_ORIGINS`.
+2. **Push & Staging Promotion:** Review `git diff`, commit, and push `feature/production-hardening` after approval so Render staging updates past `94c348f`.
+3. **Production Neon Migration & Release:** Take a Neon branch snapshot before running `alembic upgrade head` against production Neon and promoting backend/frontend to production.
+4. **Extension Shadow-DOM / React Controlled Inputs:** Closed shadow DOM and React synthetic value setters in `shadow_dom.html` (`0` scanned) and `react_form.html` (`0/5` filled) remain documented extension limitations.

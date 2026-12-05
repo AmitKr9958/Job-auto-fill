@@ -24,6 +24,8 @@ class Application(Base):
     submission_date = Column(Date, nullable=True)
     reviewed = Column(Boolean, nullable=False, default=False)
     notes = Column(Text, nullable=True)
+    reminder_at = Column(DateTime(timezone=True), nullable=True)
+    reminder_note = Column(String(500), nullable=True)
 
     # Relations
     events = relationship("ApplicationEvent", back_populates="application", cascade="all, delete-orphan")

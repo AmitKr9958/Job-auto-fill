@@ -25,9 +25,12 @@ class ScheduledJob(Base, TimestampMixin):
     next_run_at = Column(DateTime, nullable=True)
     error_message = Column(String(500), nullable=True)
     last_run_at = Column(DateTime, nullable=True)
+    run_count = Column(Integer, nullable=False, default=0)
+    failure_count = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
 
     user = relationship("User", back_populates="scheduled_jobs", foreign_keys=[user_id])
+    runs = relationship("ScheduledJobRun", back_populates="scheduled_job", cascade="all, delete-orphan")
 
     __table_args__ = (
         Index("ix_scheduled_jobs_user_type", "user_id", "job_type"),

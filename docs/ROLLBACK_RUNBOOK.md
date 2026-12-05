@@ -6,7 +6,7 @@
 
 - Roll back the smallest layer that fixes the problem: frontend, backend, or database.
 - Prefer a redeploy of the previous known-good application over a database downgrade.
-- The `f4b8d2e6c910_fix_saved_job_uniqueness` migration is intentionally **not downgradeable**: restoring global uniqueness on `saved_jobs.job_id` would drop per-user bookmarks. Use a forward-fix or a verified restore, never a blind downgrade.
+- The `a1b2c3d4e5f6_security_scheduler_and_jobright_tables` revision downgrades cleanly back to `f4b8d2e6c910`. However, the `f4b8d2e6c910_fix_saved_job_uniqueness` migration is intentionally **not downgradeable**: restoring global uniqueness on `saved_jobs.job_id` would drop per-user bookmarks. Use a forward-fix or a verified restore, never a blind downgrade past `f4b8d2e6c910`.
 - Preserve logs, deploy IDs, request IDs, and the current schema before changing anything.
 - Never run destructive migrations or restores against production without explicit approval and a verified backup.
 
@@ -69,7 +69,7 @@ alembic -c backend/alembic.ini history --verbose
 ```
 
 3. If the bad change is a recent, forward-fixable migration, write a new forward migration that corrects the data/schema, test it on a staging copy/branch, and apply it. Prefer this over downgrade.
-4. If the migration is the non-downgradeable `f4b8d2e6c910_fix_saved_job_uniqueness`, do **not** run `downgrade -1` to "undo" it. Restore a backup/branch or write a forward migration that preserves per-user bookmarks. Restore only with explicit approval.
+4. If the target is `a1b2c3d4e5f6_security_scheduler_and_jobright_tables`, `alembic -c backend/alembic.ini downgrade f4b8d2e6c910` succeeds cleanly in testing, though preserving newly added tables via forward-fix is preferred. For `f4b8d2e6c910_fix_saved_job_uniqueness`, do **not** run `downgrade -1` to "undo" it. Restore a backup/branch or write a forward migration that preserves per-user bookmarks. Restore only with explicit approval.
 5. For a restore:
    - Use a staging branch or a point-in-time restore window; never restore production over production without approval.
    - Take a fresh backup of the current state first if any data must be preserved.

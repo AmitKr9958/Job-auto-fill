@@ -1,24 +1,121 @@
-"""Authentication dependency (JWT -> current user) for FastAPI."""
+"""Authentication dependency (JWT -> current user) with revocation support."""
 
 from __future__ import annotations
 
-from typing import Annotated, Dict
+import logging
+import os
+import threading
+from datetime import datetime, timezone
+from typing import Dict, Optional
 
 from fastapi import Depends, Header, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import security
 from .. import models
+from ..config import settings
 from ..db import session as db_session
 from ..services import user as user_svc
 
-# In development you may pass ?token=dev-token. In production this is always the
-# Authorization: Bearer ***. Missing credentials are rejected with 401.
-_DEV_TOKEN = "jobpilot-dev-token"
+logger = logging.getLogger("jobpilot.pro")
+_REDIS_CHECKED_AT: float = 0.0
+_REDIS_CLIENT = None
+_REDIS_LOCK = threading.Lock()
 
 
-def get_db() -> DB:
+def get_db():
     return db_session.get_db()
+
+
+def _redis_blocklist_client():
+    global _REDIS_CHECKED_AT, _REDIS_CLIENT
+    import time
+
+    url = (os.environ.get("REDIS_URL") or settings.REDIS_URL or "").strip()
+    if not url:
+        return None
+    with _REDIS_LOCK:
+        if _REDIS_CLIENT is not None:
+            return _REDIS_CLIENT
+        now = time.monotonic()
+        if now - _REDIS_CHECKED_AT < 30.0:
+            return None
+        _REDIS_CHECKED_AT = now
+        try:
+            import redis
+
+            client = redis.Redis.from_url(url, socket_connect_timeout=0.3, socket_timeout=0.3, decode_responses=True)
+            client.ping()
+            _REDIS_CLIENT = client
+            return client
+        except Exception:
+            _REDIS_CLIENT = None
+            return None
+
+
+def _invalidate_blocklist_redis() -> None:
+    global _REDIS_CHECKED_AT, _REDIS_CLIENT
+    import time
+
+    with _REDIS_LOCK:
+        _REDIS_CLIENT = None
+        _REDIS_CHECKED_AT = time.monotonic()
+
+
+def is_jti_revoked(db: Session, jti: Optional[str]) -> bool:
+    if not jti:
+        return False
+    rclient = _redis_blocklist_client()
+    if rclient is not None:
+        try:
+            if rclient.exists(f"jobpilot:revoked:{jti}"):
+                return True
+        except Exception:
+            _invalidate_blocklist_redis()
+    row = (
+        db.query(models.RevokedToken.id)
+        .filter(models.RevokedToken.jti == jti)
+        .first()
+    )
+    return row is not None
+
+
+def revoke_jti(
+    db: Session,
+    jti: Optional[str],
+    *,
+    user_id: Optional[int],
+    token_type: str,
+    expires_at: datetime,
+) -> bool:
+    if not jti:
+        return False
+    exp_utc = expires_at if expires_at.tzinfo is not None else expires_at.replace(tzinfo=timezone.utc)
+    existing = db.query(models.RevokedToken).filter(models.RevokedToken.jti == jti).first()
+    if existing is not None:
+        return False
+    try:
+        db.add(
+            models.RevokedToken(
+                jti=jti,
+                user_id=user_id,
+                token_type=token_type,
+                expires_at=exp_utc,
+            )
+        )
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return False
+    rclient = _redis_blocklist_client()
+    if rclient is not None:
+        try:
+            ttl = max(1, int((exp_utc - datetime.now(timezone.utc)).total_seconds()))
+            rclient.setex(f"jobpilot:revoked:{jti}", ttl, "1")
+        except Exception:
+            _invalidate_blocklist_redis()
+    return True
 
 
 def get_current_user(
@@ -32,14 +129,20 @@ def get_current_user(
             detail="Missing authorization token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    token = authorization
-    if token.startswith("Bearer "):
-        token = token[7:]
-    payload = security.decode_token(token)
-    if payload is None or payload.type != "access":
+    token = authorization.strip()
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    payload = security.decode_token(token, expected_type="access")
+    if payload is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if is_jti_revoked(db, payload.jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked",
             headers={"WWW-Authenticate": "Bearer"},
         )
     # `sub` is a string per JWT spec; normal <=> expected user identifier type.
@@ -58,7 +161,17 @@ def get_current_user(
             detail="User inactive or missing",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return {"user": user, "user_id": user.id}
+    if not user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email not verified",
+        )
+    return {
+        "user": user,
+        "user_id": user.id,
+        "jti": payload.jti,
+        "token_exp": payload.exp,
+    }
 
 
 def require_admin(

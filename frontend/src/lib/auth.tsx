@@ -11,6 +11,7 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  apiBase,
   clearSession,
   getStoredUser,
   getToken,
@@ -44,6 +45,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
+  const [expiredRedirect, setExpiredRedirect] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -53,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (token && stored) {
       if (isTokenExpired(token)) {
         clearSession();
+        setExpiredRedirect(true);
       } else {
         setUser(stored);
       }
@@ -61,20 +64,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(() => {
+    const token = getToken();
+    const base = apiBase();
+    if (token && base) {
+      fetch(`${base}/api/v1/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
     clearSession();
     setCompanionToken("");
+    setExpiredRedirect(false);
     setUser(null);
     router.replace("/login");
   }, [router]);
 
   useEffect(() => {
-    const onUnauthorized = () => {
+    const onUnauthorized = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ hadToken?: boolean }>)?.detail;
+      const hadToken = detail?.hadToken === true;
+      if (hadToken) setExpiredRedirect(true);
       setUser(null);
       if (pathname !== "/login" && pathname !== "/signup") {
         const next = encodeURIComponent(`${pathname}${window.location.search}`);
-        const hadToken =
-          typeof window !== "undefined" &&
-          !!window.sessionStorage.getItem("jobpilot_access_token");
         router.replace(
           hadToken
             ? `/login?reason=expired&next=${next}`
@@ -88,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback((token: string, nextUser: SessionUser) => {
     storeSession(token, nextUser);
+    setExpiredRedirect(false);
     setUser(nextUser);
   }, []);
 
@@ -95,6 +108,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({ user, ready, signIn, signOut }),
     [user, ready, signIn, signOut],
   );
+
+  useEffect(() => {
+    if (ready && !user && expiredRedirect && pathname !== "/login" && pathname !== "/signup") {
+      const next = encodeURIComponent(`${pathname}${window.location.search}`);
+      router.replace(`/login?reason=expired&next=${next}`);
+    }
+  }, [ready, user, expiredRedirect, pathname, router]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

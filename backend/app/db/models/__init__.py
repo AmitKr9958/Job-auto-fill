@@ -24,7 +24,11 @@ from .notification_preferences import NotificationPreference
 from .resumes import Resume
 from .resume_sections import ResumeSection
 from .resume_versions import ResumeVersion
+from .recently_viewed_jobs import RecentlyViewedJob
+from .revoked_tokens import RevokedToken
+from .saved_searches import SavedSearch
 from .scheduled_jobs import ScheduledJob
+from .scheduled_job_runs import ScheduledJobRun
 from .screening_answers import ScreeningAnswer
 from .screening_questions import ScreeningQuestion
 from .skills import Skill
@@ -40,8 +44,9 @@ __all__ = [
     "AutomationLog", "AutomationTask", "CandidatePreferences", "Company",
     "CompanyCareerPage", "CoverLetter", "Education", "InterviewPreparation",
     "InterviewRecord", "Job", "JobMatchScore", "SavedJob", "JobSource", "JobSearchHistory",
-    "Notification", "NotificationPreference", "Resume", "ResumeSection",
-    "ResumeVersion", "ScreeningAnswer", "ScreeningQuestion", "Skill",
+    "Notification", "NotificationPreference", "RecentlyViewedJob", "Resume", "ResumeSection",
+    "ResumeVersion", "RevokedToken", "SavedSearch", "ScheduledJob", "ScheduledJobRun",
+    "ScreeningAnswer", "ScreeningQuestion", "Skill",
     "Subscription", "UserIntegration", "UserProfile", "User",
     "WorkExperience", "AIUsageLog",
 ]

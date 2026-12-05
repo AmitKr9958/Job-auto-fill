@@ -15,12 +15,14 @@ Sources
 
 from __future__ import annotations
 
+import asyncio
 import html
 import os
 import re
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
 from typing import Any, Iterable, Optional
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -31,6 +33,16 @@ ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/{country}/search/1"
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
+
+
+def _safe_http_url(raw: Any) -> str:
+    value = str(raw or "").strip()
+    if not value:
+        return ""
+    parsed = urlsplit(value)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return value
 
 
 class JobSourceError(RuntimeError):
@@ -121,7 +133,7 @@ async def fetch_arbeitnow(
         if not isinstance(row, dict):
             continue
         slug = str(row.get("slug") or "").strip()
-        url = str(row.get("url") or "").strip()
+        url = _safe_http_url(row.get("url"))
         title = _text(row.get("title"))
         company = _text(row.get("company_name"))
         if not (slug and url and title and company):
@@ -180,7 +192,7 @@ async def fetch_remotive(
         if not isinstance(row, dict):
             continue
         job_id = row.get("id")
-        url = str(row.get("url") or "").strip()
+        url = _safe_http_url(row.get("url"))
         title = _text(row.get("title"))
         company = _text(row.get("company_name"))
         if not (job_id and url and title and company):
@@ -268,7 +280,7 @@ async def fetch_adzuna(
         if not isinstance(row, dict):
             continue
         job_id = row.get("id")
-        url = str(row.get("redirect_url") or "").strip()
+        url = _safe_http_url(row.get("redirect_url"))
         title = _text(row.get("title"))
         company = _text((row.get("company") or {}).get("display_name"))
         if not (job_id and url and title and company):
@@ -366,43 +378,60 @@ async def discover(
     ]
 
     jobs: list[SourceJob] = []
-    seen: set[str] = set()
+    seen_urls: set[str] = set()
+    seen_externs: set[tuple[str, str]] = set()
     owns_client = client is None
     http_client = client or httpx.AsyncClient(
         timeout=httpx.Timeout(30.0, connect=10.0),
         follow_redirects=True,
     )
     try:
-        for source in selected:
-            fetcher = _FETCHERS.get(source)
-            if fetcher is None:
-                continue
-            try:
-                batch = await fetcher(
+        active_sources = [s for s in selected if s in _FETCHERS]
+        results = await asyncio.gather(
+            *(
+                _FETCHERS[s](
                     http_client,
                     keywords=keywords,
                     location=location,
                     limit=limit,
                 )
-            except SourceNotConfigured as exc:
-                unavailable.append({"source": source, "reason": str(exc)})
-                continue
-            except Exception as exc:  # noqa: BLE001 - isolate one provider
+                for s in active_sources
+            ),
+            return_exceptions=True,
+        )
+        batches: list[list[SourceJob]] = []
+        for source, res in zip(active_sources, results):
+            if isinstance(res, SourceNotConfigured):
+                unavailable.append({"source": source, "reason": str(res)})
+            elif isinstance(res, Exception):
                 unavailable.append(
                     {
                         "source": source,
-                        "reason": f"source unavailable ({type(exc).__name__})",
+                        "reason": f"source unavailable ({type(res).__name__})",
                     }
                 )
-                continue
-            for job in batch:
-                if job.url and job.url not in seen:
-                    seen.add(job.url)
-                    jobs.append(job)
-                if len(jobs) >= limit:
-                    break
-            if len(jobs) >= limit:
+            else:
+                batches.append(list(res))
+
+        # Round-robin interleave so earlier sources do not starve later sources.
+        idx = 0
+        while len(jobs) < limit:
+            progressed = False
+            for batch in batches:
+                if idx < len(batch):
+                    progressed = True
+                    job = batch[idx]
+                    ext_key = (job.source, job.extern_id) if job.extern_id else None
+                    if job.url and job.url not in seen_urls and (ext_key is None or ext_key not in seen_externs):
+                        seen_urls.add(job.url)
+                        if ext_key is not None:
+                            seen_externs.add(ext_key)
+                        jobs.append(job)
+                        if len(jobs) >= limit:
+                            break
+            if not progressed:
                 break
+            idx += 1
     finally:
         if owns_client:
             await http_client.aclose()

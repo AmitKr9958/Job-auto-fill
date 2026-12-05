@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from .. import models, schemas, services
@@ -18,7 +18,12 @@ from ..db.session import get_db
 
 
 @router.get("", response_model=schemas.Paginated[schemas.CompanyRead])
-def list_companies(page: int = 1, page_size: int = 20, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
+def list_companies(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
     items, total = services.company_list(db, page, page_size)
     return {"total": total, "page": page, "page_size": page_size, "items": [schemas.CompanyRead.model_validate(c) for c in items]}
 

@@ -11,7 +11,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, HTTPException, status
-from sqlalchemy import desc, func, text
+from sqlalchemy import case, desc, func, text
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -66,13 +66,19 @@ def analytics_dashboard(
 
     # --- Registry totals -----------------------------------------------------
     total_jobs = (
-        db.query(func.count(models.Job.id)).filter(models.Job.job_status != "deleted").scalar() or 0
+        db.query(func.count(models.Job.id))
+        .filter(models.Job.is_deleted != True, models.Job.job_status != "deleted")  # noqa: E712
+        .scalar()
+        or 0
     )
 
     # --- User-scoped aggregates ---------------------------------------------
     saved_query = (
         db.query(func.count(models.SavedJob.id))
-        .filter(models.SavedJob.user_id == user_id)
+        .filter(
+            models.SavedJob.user_id == user_id,
+            models.SavedJob.is_deleted != True,  # noqa: E712
+        )
     )
     if start is not None:
         saved_query = saved_query.filter(models.SavedJob.saved_at >= start)
@@ -82,7 +88,10 @@ def analytics_dashboard(
 
     app_query = (
         db.query(func.count(models.Application.id))
-        .filter(models.Application.user_id == user_id)
+        .filter(
+            models.Application.user_id == user_id,
+            models.Application.is_deleted != True,  # noqa: E712
+        )
     )
     if start is not None:
         app_query = app_query.filter(models.Application.submission_date >= start)
@@ -92,7 +101,10 @@ def analytics_dashboard(
 
     applications_by_status = (
         db.query(models.Application.status, func.count(models.Application.id))
-        .filter(models.Application.user_id == user_id)
+        .filter(
+            models.Application.user_id == user_id,
+            models.Application.is_deleted != True,  # noqa: E712
+        )
         .group_by(models.Application.status)
     )
     if start is not None:
@@ -103,12 +115,19 @@ def analytics_dashboard(
 
     interviews = (
         db.query(func.count(models.InterviewRecord.id))
-        .filter(models.InterviewRecord.user_id == user_id)
+        .filter(
+            models.InterviewRecord.user_id == user_id,
+            models.InterviewRecord.is_deleted != True,  # noqa: E712
+        )
     ).scalar() or 0
 
     rejections = (
         db.query(func.count(models.Application.id))
-        .filter(models.Application.user_id == user_id, models.Application.status == "Rejected")
+        .filter(
+            models.Application.user_id == user_id,
+            models.Application.status == "Rejected",
+            models.Application.is_deleted != True,  # noqa: E712
+        )
     ).scalar() or 0
 
     # --- Application trends (grouped by submission date) ---------------------
@@ -117,7 +136,10 @@ def analytics_dashboard(
             models.Application.submission_date,
             func.count(models.Application.id),
         )
-        .filter(models.Application.user_id == user_id)
+        .filter(
+            models.Application.user_id == user_id,
+            models.Application.is_deleted != True,  # noqa: E712
+        )
     )
     if start is not None:
         trend_query = trend_query.filter(models.Application.submission_date >= start)
@@ -133,24 +155,30 @@ def analytics_dashboard(
     application_trends = [{"date": _iso(row[0]), "count": row[1]} for row in trend_query.all()]
 
     # --- Match-score distribution --------------------------------------------
+    bucket_expr = case(
+        (models.JobMatchScore.match_score < 40, 0),
+        (models.JobMatchScore.match_score < 80, 40),
+        else_=80,
+    )
     dist_query = (
         db.query(
-            func.floor(models.JobMatchScore.match_score / 40) * 40,
+            bucket_expr,
             func.count(models.JobMatchScore.id),
         )
-        .filter(models.JobMatchScore.user_id == user_id)
+        .filter(
+            models.JobMatchScore.user_id == user_id,
+            models.JobMatchScore.is_deleted != True,  # noqa: E712
+        )
     )
-    if start is not None:
-        dist_query = dist_query.join(models.JobMatchScore.job).filter(
-            models.Job.posted_date >= start
-        )
-    if end is not None:
-        dist_query = dist_query.join(models.JobMatchScore.job).filter(
-            models.Job.expires_date <= end
-        )
-    dist_query = dist_query.group_by(
-        func.floor(models.JobMatchScore.match_score / 40) * 40
-    ).order_by(func.floor(models.JobMatchScore.match_score / 40) * 40)
+    if start is not None or end is not None:
+        dist_query = dist_query.join(models.JobMatchScore.job).filter(models.Job.is_deleted != True)  # noqa: E712
+        if start is not None:
+            dist_query = dist_query.filter(models.Job.posted_date >= start)
+        if end is not None:
+            dist_query = dist_query.filter(
+                (models.Job.expires_date.is_(None)) | (models.Job.expires_date <= end)
+            )
+    dist_query = dist_query.group_by(bucket_expr).order_by(bucket_expr)
     buckets = {str(b): 0 for b in range(0, 100, 40)}
     for row in dist_query.all():
         buckets[str(int(row[0]))] = row[1]
@@ -161,7 +189,10 @@ def analytics_dashboard(
         db.query(models.Company.name, func.count(models.Application.id))
         .outerjoin(models.Application.job)
         .outerjoin(models.Company, models.Job.company)
-        .filter(models.Application.user_id == user_id)
+        .filter(
+            models.Application.user_id == user_id,
+            models.Application.is_deleted != True,  # noqa: E712
+        )
     )
     if start is not None:
         company_query = company_query.filter(models.Application.submission_date >= start)
@@ -176,14 +207,64 @@ def analytics_dashboard(
     # --- Job status distribution (registry) -----------------------------------
     status_distribution = (
         db.query(models.Job.job_status, func.count(models.Job.id))
-        .filter(models.Job.job_status != "deleted")
+        .filter(models.Job.is_deleted != True, models.Job.job_status != "deleted")  # noqa: E712
         .group_by(models.Job.job_status)
     )
     if start is not None:
         status_distribution = status_distribution.filter(models.Job.posted_date >= start)
     if end is not None:
-        status_distribution = status_distribution.filter(models.Job.expires_date <= end)
+        status_distribution = status_distribution.filter(
+            (models.Job.expires_date.is_(None)) | (models.Job.expires_date <= end)
+        )
     status_distribution = {str(row[0]): row[1] for row in status_distribution.all()}
+
+    ai_usage_count = (
+        db.query(func.count(models.AIUsageLog.id))
+        .filter(models.AIUsageLog.user_id == user_id)
+        .scalar()
+        or 0
+    )
+
+    upcoming_reminders = (
+        db.query(func.count(models.Application.id))
+        .filter(
+            models.Application.user_id == user_id,
+            models.Application.is_deleted != True,  # noqa: E712
+            models.Application.reminder_at.isnot(None),
+        )
+        .scalar()
+        or 0
+    )
+
+    recent_events = (
+        db.query(models.ApplicationEvent)
+        .join(models.Application, models.Application.id == models.ApplicationEvent.application_id)
+        .filter(
+            models.Application.user_id == user_id,
+            models.Application.is_deleted != True,  # noqa: E712
+        )
+        .order_by(models.ApplicationEvent.id.desc())
+        .limit(10)
+        .all()
+    )
+    recent_activity = [
+        {
+            "id": ev.id,
+            "application_id": ev.application_id,
+            "event_type": ev.event_type,
+            "payload": ev.payload,
+            "occurred_at": _iso(ev.occurred_at),
+        }
+        for ev in recent_events
+    ]
+
+    funnel = [
+        {"stage": "Saved", "count": saved_jobs},
+        {"stage": "Applied", "count": applications_by_status.get("Applied", 0)},
+        {"stage": "Screening", "count": applications_by_status.get("Screening", 0)},
+        {"stage": "Interview", "count": applications_by_status.get("Interview", 0) or interviews},
+        {"stage": "Offer", "count": applications_by_status.get("Offer", 0)},
+    ]
 
     return {
         "user_id": user_id,
@@ -195,6 +276,10 @@ def analytics_dashboard(
         },
         "interviews": interviews,
         "rejections": rejections,
+        "ai_usage_count": ai_usage_count,
+        "upcoming_reminders": upcoming_reminders,
+        "recent_activity": recent_activity,
+        "application_funnel": funnel,
         "application_trends": application_trends,
         "match_score_distribution": match_score_distribution,
         "applications_by_company": applications_by_company,

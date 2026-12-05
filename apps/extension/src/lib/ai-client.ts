@@ -42,23 +42,23 @@ const DEFAULT_PROVIDERS: Record<string, AIProvider> = {
   ollama: {
     baseUrl: "http://127.0.0.1:11434/v1",
     apiKey: "ollama",
-    model: "gemma4:12b",
+    model: "qwen2.5:3b",
     temperature: 0.3,
     maxTokens: 4096,
-    timeout: 30000,
+    timeout: 300000,
   },
   openrouter: {
     baseUrl: "https://openrouter.ai/api/v1",
     apiKey: "",
-    model: "anthropic/claude-3-5-sonnet",
+    model: "google/gemma-4-26b-a4b-it:free",
     temperature: 0.3,
     maxTokens: 4096,
     timeout: 60000,
   },
-  openai: {
-    baseUrl: "https://api.openai.com/v1",
+  groq: {
+    baseUrl: "https://api.groq.com/openai/v1",
     apiKey: "",
-    model: "gpt-4o-mini",
+    model: "openai/gpt-oss-20b",
     temperature: 0.3,
     maxTokens: 4096,
     timeout: 60000,
@@ -102,17 +102,26 @@ export async function generateAIAnswer(
       Authorization: `Bearer ${config.apiKey}`,
     };
     if (provider === "ollama") {
-      const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["ai_backend_url"], resolve));
-      const backendUrl = String(gateway?.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
+      const localGw = await new Promise<any>((resolve) =>
+        chrome.storage.local.get(["ai_backend_url", "backendUrl"], resolve)
+      );
+      const backendUrl = String(
+        localGw?.ai_backend_url || localGw?.backendUrl || "http://localhost:8000"
+      ).replace(/\/+$/, "");
       const backendOrigin = new URL(backendUrl);
       const localBackend = backendOrigin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(backendOrigin.hostname);
       if ((!localBackend && backendOrigin.protocol !== "https:") || backendOrigin.username || backendOrigin.password || backendOrigin.search || backendOrigin.hash) {
         throw new Error("Use HTTPS for a remote backend gateway. HTTP is permitted only for localhost.");
       }
       const sessionToken = await getCredential("backend_session");
-      if (!sessionToken) throw new Error("Connect your backend session in AI Settings before using Ollama.");
-      endpoint = `${backendUrl}/api/v1/ai/chat/completions`;
-      headers = { "Content-Type": "application/json", Authorization: `Bearer ${sessionToken}` };
+      if (sessionToken) {
+        endpoint = `${backendUrl}/api/v1/ai/chat/completions`;
+        headers = { "Content-Type": "application/json", Authorization: `Bearer ${sessionToken}` };
+      } else {
+        // Direct local Ollama via extension service worker when no backend session is saved.
+        endpoint = "http://127.0.0.1:11434/v1/chat/completions";
+        headers = { "Content-Type": "application/json" };
+      }
     }
     const response = await fetch(endpoint, {
       method: "POST",
@@ -243,7 +252,7 @@ export async function generateScreeningAnswer(
     profile,
     context: "screening_question",
     jobId: context.jobId,
-    model: "gemma4:12b",
+    model: "qwen2.5:3b",
     temperature: 0.4,
   });
 }

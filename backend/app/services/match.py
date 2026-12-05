@@ -39,9 +39,29 @@ def _extract_candidates(job: Dict[str, Any], candidate: Dict[str, Any]) -> Dict[
     job_description = _norm(job.get("job_description") or "")
     job_title = _norm(job.get("title") or "")
 
-    # Candidate skills: list of {name, category, proficiency}
+    # Candidate skills are normally {name, category, proficiency} records, but
+    # some legacy call sites (the scheduler) store plain strings.  Accept both.
     cand_skills = candidate.get("skills") or []
-    cand_skill_names = [_norm(s.get("name") or s.get("category") or "") for s in cand_skills if s.get("name") or s.get("category")]
+    normalized_skills: list[dict[str, Any]] = []
+    for skill in cand_skills:
+        if isinstance(skill, str):
+            normalized_skills.append({"name": skill, "category": "", "proficiency": None})
+        elif isinstance(skill, dict):
+            normalized_skills.append(skill)
+    cand_skill_names = [
+        _norm(s.get("name") or s.get("category") or "")
+        for s in normalized_skills
+        if s.get("name") or s.get("category")
+    ]
+    # Preserve the candidate's own spelling for API/UI output while matching on
+    # the normalised form.
+    cand_skill_display = {
+        _norm(s.get("name") or s.get("category") or ""): str(
+            s.get("name") or s.get("category") or ""
+        )
+        for s in normalized_skills
+        if s.get("name") or s.get("category")
+    }
     cand_summary = _norm(candidate.get("bio_summary", ""))
     cand_education = _norm(
         " ".join(str(e.get("degree") or e.get("field") or "") for e in candidate.get("education") or [])
@@ -62,18 +82,23 @@ def _extract_candidates(job: Dict[str, Any], candidate: Dict[str, Any]) -> Dict[
             designations.append(d)
 
     # Candidate industry proxies from skill categories
-    industries = _norm(" ".join(s.get("category") or "" for s in cand_skills))
+    industries = _norm(" ".join(str(s.get("category") or "") for s in normalized_skills))
 
     return {
         "job_description": job_description,
         "job_title": job_title,
         "cand_skills": cand_skill_names,
+        "cand_skill_display": cand_skill_display,
         "cand_summary": cand_summary,
         "designations": designations,
         "industries": industries,
         # education retained as a list of {degree, field} records
         "education": candidate.get("education") or [],
-        "location": _norm(job.get("location") or candidate.get("location") or ""),
+        # Keep the two locations separate.  The previous implementation put the
+        # job location into the candidate slot, which made every location compare
+        # equal to itself and awarded a perfect location score unconditionally.
+        "candidate_location": _norm(candidate.get("location") or ""),
+        "job_location": _norm(job.get("location") or ""),
         # Raw candidate fields needed by the scoring heuristics (experience,
         # work history, skills) so the scoring layer never key the raw job dict.
         "relevant_experience_years": candidate.get("relevant_experience_years"),
@@ -96,19 +121,25 @@ def _score_skills(job: Dict, cand: Dict) -> Dict[str, Any]:
     # fields instead of keying the raw job dict.
     required_skills = _extract_required_skills(cand["job_description"], cand["job_title"])
     cand_names = set(cand["cand_skills"])
-    matched = [s for s in required_skills if _norm(s) in cand_names]
+    display = cand.get("cand_skill_display") or {}
+    matched = [
+        display.get(_norm(s), s)
+        for s in required_skills
+        if _norm(s) in cand_names
+    ]
     missing = [s for s in required_skills if _norm(s) not in cand_names]
     optional = _split_optional_skills(job.get("job_description") or "")
 
-    # Normalize list weights: required skills are weighted higher
+    # Coverage is the fraction of the job's recognised required skills that the
+    # candidate actually lists.  Missing skills are penalised instead of being
+    # hidden by the old half-denominator formula.
     skill_weight = 1.0
     if required_skills:
-        skill_weight = min(1.0, len(matched) / (len(required_skills) * 0.5))
-    skill_weight = min(1.0, skill_weight)
+        skill_weight = min(1.0, len(matched) / len(required_skills))
 
-    # Bonus if the candidate summary mentions the role
+    # Small, bounded bonus if the candidate summary names the role.
     if cand["cand_summary"] and cand["job_title"] and cand["cand_summary"].startswith(cand["job_title"]):
-        skill_weight += 0.05
+        skill_weight = min(1.0, skill_weight + 0.05)
 
     return {
         "skills_match": round(skill_weight, 4),
@@ -120,27 +151,33 @@ def _score_skills(job: Dict, cand: Dict) -> Dict[str, Any]:
 
 
 def _extract_required_skills(description: str, title: str) -> List[str]:
-    """Naive extraction of skill tokens from description + title."""
-    text = (description + " " + title).lower()
-    tokens = re.findall(r"[a-z0-9][a-z0-9'\-]{1,40}", text)
+    """Extract recognised required skills from a job description + title.
 
-    # Known skill vocabulary from a default candidate profile (Power BI / BI domain)
+    Matching is phrase-based rather than token-based so multi-word skills such
+    as "Power BI", "Power Query M" and "data modeling" are not lost when the
+    text is tokenised.  The vocabulary is deliberately conservative: it is a
+    precision aid, not a claim to understand every technology in the market.
+    """
+    text = _norm(description + " " + title)
+
     vocabulary = {
-        "power bi", "powerbi", "dax", "power query", "m", "power pivot", "sql",
-        "t-sql", "excel", "tableau", "looker", "looker studio", "etl", "elt",
-        "data modeling", "data modeling", "data warehouse", "data modeling",
-        "streamlit", "fastapi", "python", "javascript", "typescript", "angular",
-        "react", "node", "azure", "aws", "google cloud", "databricks", "snowflake",
-        "datum", "influxdb", "kafka", "spark", "airflow", "gitlab", "jira",
-        "uml", "api", "rest", "graphql", "microservices", "docker", "kubernetes",
-        "bash", "powershell", "mssql", "postgresql", "mysql", "redis", "nginx",
-        "excel vba", "tableau", "looker", "power bi desktop", "power bi service",
+        "power bi", "powerbi", "dax", "power query", "power query m",
+        "power pivot", "power bi desktop", "power bi service", "sql", "t-sql",
+        "sql server", "excel", "excel vba", "tableau", "looker",
+        "looker studio", "etl", "elt", "data modeling", "data warehouse",
+        "streamlit", "fastapi", "python", "javascript", "typescript",
+        "angular", "react", "node", "node.js", "azure", "aws", "gcp",
+        "google cloud", "databricks", "snowflake", "kafka", "spark",
+        "airflow", "gitlab", "jira", "graphql", "rest", "microservices",
+        "docker", "kubernetes", "bash", "powershell", "mssql", "postgresql",
+        "mysql", "redis", "nginx", "machine learning", "data analysis",
     }
-    # If the job uses a limited known set, score against vocabulary hits
-    known = [t for t in tokens if t in vocabulary]
-    # Also keep any longer meaningful tech tokens (heuristic)
-    found = set(known)
-    return list(found)
+    found = {
+        phrase
+        for phrase in vocabulary
+        if re.search(r"(?<![a-z0-9])" + re.escape(phrase) + r"(?![a-z0-9])", text)
+    }
+    return sorted(found)
 
 
 def _split_optional_skills(description: str) -> List[str]:
@@ -191,16 +228,22 @@ def candidate_years(cand: Dict[str, Any]) -> float:
 
 
 def _score_location(job: Dict, cand: Dict) -> Dict[str, Any]:
-    location_a = cand["location"].strip().lower()
-    # job location may be a city or "Delhi NCR"
-    location_b = _norm(job.get("location") or "")
-    if location_b in location_a or location_a in location_b or "remote" in location_a:
-        score = 1.0
-    elif location_b:
-        score = 0.0
-    else:
-        score = 1.0  # no location stated
-    return {"location_match": round(score, 4), "rationale": "location compatible" if score else "location mismatch"}
+    candidate_location = cand.get("candidate_location") or ""
+    job_location = cand.get("job_location") or ""
+    if not candidate_location:
+        # No candidate location is not evidence of a mismatch.  Keep the factor
+        # neutral rather than awarding a perfect score or a hard zero.
+        return {"location_match": 0.5, "rationale": "candidate location not provided"}
+    if not job_location:
+        return {"location_match": 1.0, "rationale": "job states no location (open match)"}
+    if (
+        candidate_location in job_location
+        or job_location in candidate_location
+        or "remote" in candidate_location
+        or "remote" in job_location
+    ):
+        return {"location_match": 1.0, "rationale": "location compatible"}
+    return {"location_match": 0.0, "rationale": "location mismatch"}
 
 
 def _score_compensation(job: Dict, cand: Dict) -> Dict[str, Any]:
@@ -228,7 +271,8 @@ def _score_industry(job: Dict, cand: Dict) -> Dict[str, Any]:
     if not job_industry:
         return {"industry_match": 1.0, "rationale": "no stated industry on job (open match)"}
     cand_categories = _norm(" ".join(
-        str(s.get("category") or "") for s in cand.get("skills") or []
+        str(s.get("category") or "") if isinstance(s, dict) else ""
+        for s in cand.get("skills") or []
     ))
     if cand_categories and job_industry in cand_categories:
         return {"industry_match": 1.0, "rationale": "industry matched via skill category"}

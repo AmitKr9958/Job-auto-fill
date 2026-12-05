@@ -1,25 +1,31 @@
-"""Resume upload, parsing, safe storage and AI tailoring routes."""
+"""Resume upload, encrypted storage, in-memory parsing and AI tailoring routes."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 import re
-import shutil
 import uuid
-import zipfile
 from pathlib import Path
 from typing import List
+import zipfile
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from .. import models, schemas, services
 from ..config import settings
 from ..core import dependency
+from ..core.encryption import (
+    EncryptionError,
+    decrypt_resume_bytes,
+    encrypt_resume_bytes,
+    is_encrypted_resume,
+)
 from ..db.session import get_db
-from ..services.resume import parse_resume, resume_create
+from ..services.resume import parse_resume_bytes, resume_create
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +40,15 @@ _MIME = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "txt": "text/plain",
+}
+_ACCEPTED_CONTENT_TYPES = {
+    "pdf": {"application/pdf", "application/x-pdf", "application/octet-stream"},
+    "docx": {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/zip",
+        "application/octet-stream",
+    },
+    "txt": {"text/plain", "application/octet-stream"},
 }
 
 
@@ -79,34 +94,35 @@ def _validate_magic(data: bytes, ext: str) -> None:
                 for info in infos:
                     if info.file_size > MAX_DOCX_ENTRY_BYTES:
                         raise HTTPException(status_code=400, detail="DOCX entry exceeds size limit")
-                    total_uncompressed += info.file_size
-                    if total_uncompressed > MAX_DOCX_TOTAL_BYTES:
-                        raise HTTPException(status_code=400, detail="DOCX expanded size exceeds limit")
                     names.add(info.filename)
                     lower_name = info.filename.lower()
-                    if lower_name.endswith(".xml") or lower_name.endswith(".rels"):
-                        chunks: list[bytes] = []
-                        entry_bytes = 0
-                        with archive.open(info) as member:
-                            while True:
-                                chunk = member.read(65_536)
-                                if not chunk:
-                                    break
-                                entry_bytes += len(chunk)
-                                if entry_bytes > MAX_DOCX_ENTRY_BYTES:
-                                    raise HTTPException(status_code=400, detail="DOCX entry exceeds size limit")
+                    chunks: list[bytes] = []
+                    entry_bytes = 0
+                    with archive.open(info) as member:
+                        while True:
+                            chunk = member.read(65_536)
+                            if not chunk:
+                                break
+                            entry_bytes += len(chunk)
+                            total_uncompressed += len(chunk)
+                            if entry_bytes > MAX_DOCX_ENTRY_BYTES:
+                                raise HTTPException(status_code=400, detail="DOCX entry exceeds size limit")
+                            if total_uncompressed > MAX_DOCX_TOTAL_BYTES:
+                                raise HTTPException(status_code=400, detail="DOCX expanded size exceeds limit")
+                            if lower_name.endswith(".xml") or lower_name.endswith(".rels"):
                                 chunks.append(chunk)
+                    if chunks:
                         raw_xml = b"".join(chunks)
+                        if b"\x00<\x00!" in raw_xml or b"<\x00!\x00" in raw_xml:
+                            raise HTTPException(status_code=400, detail="DOCX XML contains disallowed entity declarations")
                         decoded = ""
-                        for enc in ("utf-8-sig", "utf-16", "latin-1"):
+                        for enc in ("utf-8-sig", "utf-16", "utf-16-be", "utf-16-le", "latin-1"):
                             try:
                                 decoded = raw_xml.decode(enc)
-                                break
+                                if "<!doctype" in decoded.lower() or "<!entity" in decoded.lower():
+                                    raise HTTPException(status_code=400, detail="DOCX XML contains disallowed entity declarations")
                             except UnicodeDecodeError:
                                 continue
-                        low = decoded.lower()
-                        if "<!doctype" in low or "<!entity" in low:
-                            raise HTTPException(status_code=400, detail="DOCX XML contains disallowed entity declarations")
                 if "word/document.xml" not in names:
                     raise HTTPException(status_code=400, detail="DOCX is missing document.xml")
         except zipfile.BadZipFile:
@@ -118,6 +134,38 @@ def _validate_magic(data: bytes, ext: str) -> None:
             data.decode("utf-8-sig")
         except UnicodeDecodeError:
             raise HTTPException(status_code=400, detail="Text resume must be UTF-8") from None
+
+
+def _write_encrypted_atomic(absolute_dir: Path, absolute_path: Path, encrypted_bytes: bytes) -> None:
+    absolute_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        absolute_dir.chmod(0o700)
+    except OSError:
+        pass
+    tmp_path = absolute_dir / f".{absolute_path.name}.{uuid.uuid4().hex}.tmp"
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(tmp_path), flags, 0o600)
+        try:
+            view = memoryview(encrypted_bytes)
+            written = 0
+            while written < len(encrypted_bytes):
+                written += os.write(fd, view[written:])
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        try:
+            tmp_path.chmod(0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, absolute_path)
+        try:
+            absolute_path.chmod(0o600)
+        except OSError:
+            pass
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 @router.get("", response_model=schemas.Paginated[schemas.ResumeRead])
@@ -154,18 +202,20 @@ async def upload_resume(
     current: dict = Depends(dependency.get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Validate, persistently store and parse a PDF/DOCX/TXT resume.
-
-    The previous implementation deleted the temporary file immediately after
-    saving its path, so downloads and re-parsing were impossible.  Files now
-    live under the artifacts directory, scoped to the owning user.
-    """
-    filename = file.filename or ""
+    """Validate, AES-256-GCM encrypt at rest, and parse a PDF/DOCX/TXT resume."""
+    filename = Path(file.filename or "").name
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in _ALLOWED:
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported file type. Allowed: {sorted(_ALLOWED)}",
+        )
+
+    content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if content_type and content_type not in _ACCEPTED_CONTENT_TYPES[ext]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported MIME type {content_type!r} for .{ext} upload",
         )
 
     data = await file.read(MAX_UPLOAD_BYTES + 1)
@@ -176,21 +226,18 @@ async def upload_resume(
     _validate_magic(data, ext)
 
     user_id = current["user"].id
+    encrypted_blob = encrypt_resume_bytes(data, user_id)
+
     relative_dir = Path("resumes") / str(user_id)
     absolute_dir = (settings.artifacts_path / relative_dir).resolve()
-    absolute_dir.mkdir(parents=True, exist_ok=True)
-    stored_name = f"{uuid.uuid4().hex}.{ext}"
+    stored_name = f"{uuid.uuid4().hex}.{ext}.enc"
     absolute_path = absolute_dir / stored_name
-    absolute_path.write_bytes(data)
-    absolute_dir.chmod(0o700)
-    absolute_path.chmod(0o600)
+    _write_encrypted_atomic(absolute_dir, absolute_path, encrypted_blob)
     relative_path = str(relative_dir / stored_name)
 
     try:
-        import asyncio
-
-        parsed = await asyncio.to_thread(parse_resume, str(absolute_path), ext)
-        word_count = len((parsed.get("summary") or "").split()) + sum(
+        parsed = await asyncio.to_thread(parse_resume_bytes, data, ext)
+        section_wc = len((parsed.get("summary") or "").split()) + sum(
             len(str(item).split())
             for key in ("experience", "education", "certifications")
             for item in (parsed.get(key) or [])
@@ -198,6 +245,7 @@ async def upload_resume(
             len(str(skill).split())
             for skill in (parsed.get("skills") or [])
         )
+        word_count = max(section_wc, int(parsed.get("raw_word_count") or 0))
 
         resume = resume_create(
             db,
@@ -214,7 +262,6 @@ async def upload_resume(
         db.add(resume)
         db.flush()
 
-        # Store each parsed section as editable structured data.
         section_values = {
             "summary": parsed.get("summary") or "",
             "skills": json.dumps(parsed.get("skills") or []),
@@ -271,20 +318,74 @@ def get_resume(
     return _owned_resume(db, current["user"].id, r_id)
 
 
+@router.get("/{r_id}/sections")
+def get_resume_sections(
+    r_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return heuristic-extracted sections for an owned resume."""
+    _owned_resume(db, current["user"].id, r_id)
+    rows = (
+        db.query(models.ResumeSection)
+        .filter(
+            models.ResumeSection.resume_id == r_id,
+            models.ResumeSection.is_deleted != True,  # noqa: E712
+        )
+        .order_by(models.ResumeSection.order_index)
+        .all()
+    )
+    sections = []
+    for row in rows:
+        try:
+            parsed_value = json.loads(row.content)
+        except (TypeError, json.JSONDecodeError):
+            parsed_value = row.content
+        sections.append(
+            {
+                "id": row.id,
+                "section_type": row.section_type,
+                "title": row.title,
+                "content": parsed_value,
+                "source": "heuristic_extraction",
+            }
+        )
+    return {"resume_id": r_id, "extraction_method": "heuristic", "sections": sections}
+
+
 @router.get("/{r_id}/download")
 def download_resume(
     r_id: int,
     current: dict = Depends(dependency.get_current_user),
     db: Session = Depends(get_db),
 ):
-    resume = _owned_resume(db, current["user"].id, r_id)
-    path = _safe_artifact_path(resume.file_path, current["user"].id)
+    user_id = current["user"].id
+    resume = _owned_resume(db, user_id, r_id)
+    path = _safe_artifact_path(resume.file_path, user_id)
+    raw = path.read_bytes()
+    if is_encrypted_resume(raw):
+        try:
+            plaintext = decrypt_resume_bytes(raw, user_id)
+        except EncryptionError:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Stored resume could not be decrypted",
+            ) from None
+    else:
+        # Legacy plaintext file (before migration) — refuse if tampered/owned check passed;
+        # serve and allow migration utility to upgrade it cleanly.
+        plaintext = raw
+
     safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", resume.title or "resume").strip("._") or "resume"
     safe_ext = resume.file_type if resume.file_type in _ALLOWED else "bin"
-    return FileResponse(
-        path,
+    return Response(
+        content=plaintext,
         media_type=resume.mime_type or "application/octet-stream",
-        filename=f"{safe_stem}.{safe_ext}",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_stem}.{safe_ext}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -321,6 +422,54 @@ def list_resume_versions(
         )
         .order_by(models.ResumeVersion.created_at.desc(), models.ResumeVersion.id.desc())
         .all()
+    )
+
+
+@router.get("/{r_id}/versions/{v_id}/download")
+def download_resume_version(
+    r_id: int,
+    v_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Download a tailored resume version as Markdown/plain text."""
+    resume = _owned_resume(db, current["user"].id, r_id)
+    version = (
+        db.query(models.ResumeVersion)
+        .filter(
+            models.ResumeVersion.id == v_id,
+            models.ResumeVersion.resume_id == r_id,
+            models.ResumeVersion.is_deleted != True,  # noqa: E712
+        )
+        .first()
+    )
+    if version is None:
+        raise HTTPException(status_code=404, detail="Resume version not found")
+
+    lines = [f"# {resume.title} ({version.version_name})", ""]
+    if version.content:
+        lines.extend(["## Revision Notes", version.content, ""])
+    if version.content_json:
+        try:
+            sections = json.loads(version.content_json)
+        except (TypeError, json.JSONDecodeError):
+            sections = {"content": version.content_json}
+        if isinstance(sections, dict):
+            for key, val in sections.items():
+                lines.append(f"## {str(key).replace('_', ' ').title()}")
+                if isinstance(val, list):
+                    lines.extend(f"- {item}" for item in val)
+                else:
+                    lines.append(str(val))
+                lines.append("")
+    safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{resume.title}-{version.version_name}").strip("._") or "tailored-resume"
+    return Response(
+        content="\n".join(lines).encode("utf-8"),
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_stem}.md"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

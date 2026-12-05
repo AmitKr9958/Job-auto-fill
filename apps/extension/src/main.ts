@@ -9,16 +9,16 @@ import("./background/background");
 // Listen for extension installation
 chrome.runtime.onInstalled.addListener(() => {
   console.log("AI JobPilot Pro extension installed");
-  // Initialize default settings
-  chrome.storage.sync.get(["aiJobPilotPro_settings"], (result) => {
+  // Initialize default settings in local storage only
+  chrome.storage.local.get(["aiJobPilotPro_settings"], (result) => {
     if (!result.aiJobPilotPro_settings) {
-      chrome.storage.sync.set({
+      chrome.storage.local.set({
         aiJobPilotPro_settings: {
           enabled: true,
           autoFillMode: "assisted",
           aiProvider: "ollama",
           aiBaseUrl: "http://127.0.0.1:11434/v1",
-          aiModel: "gemma4:12b",
+          aiModel: "qwen2.5:3b",
           temperature: 0.3,
           showNotifications: true,
         },
@@ -162,7 +162,7 @@ async function handleAutofillRequest(request: any) {
  */
 async function fetchResume(id: string) {
   return new Promise((resolve) => {
-    chrome.storage.sync.get(["resumes"], (result) => {
+    chrome.storage.local.get(["resumes"], (result) => {
       const resumes = result.resumes || [];
       const resume = resumes.find((r: any) => r.id === id) || resumes.find((r: any) => r.isMaster);
       resolve(resume || null);
@@ -175,7 +175,7 @@ async function fetchResume(id: string) {
  */
 async function fetchProfile() {
   return new Promise((resolve) => {
-    chrome.storage.sync.get(["profile"], (result) => {
+    chrome.storage.local.get(["profile"], (result) => {
       resolve(result.profile || null);
     });
   });

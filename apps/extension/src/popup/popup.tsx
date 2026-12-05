@@ -88,6 +88,15 @@ export default function Popup() {
   const [jobs, setJobs] = useState<JobData[]>([]);
   const [showJobs, setShowJobs] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [pageContext, setPageContext] = useState<any>(null);
+  const [fillSummary, setFillSummary] = useState<{
+    detected: number;
+    filled: number;
+    verified: number;
+    needsReview: number;
+    failed: number;
+    skipped: number;
+  } | null>(null);
 
   useEffect(() => {
     loadData();
@@ -104,9 +113,26 @@ export default function Popup() {
       setProfile(profileData);
       setResumes(resumesData);
 
-      // Load detected jobs if available
-      const storedJobs = await getStorage("jobs", []);
+      // Load detected jobs + active tab ATS context
+      const [storedJobs, ctxRes] = await Promise.all([
+        getStorage("jobs", []),
+        sendMessageToBackground({ type: "JOBPILOT_PAGE_CONTEXT" }).catch(() => null),
+      ]);
       setJobs(storedJobs);
+      if (ctxRes?.success && ctxRes.data) {
+        setPageContext(ctxRes.data);
+        if (ctxRes.data.job) {
+          setDetectedJob({
+            title: ctxRes.data.job.title,
+            company: ctxRes.data.job.company,
+            location: ctxRes.data.job.location || "",
+            salary: ctxRes.data.job.salary || "",
+            matchScore: ctxRes.data.job.matchScore,
+            jobId: ctxRes.data.job.jobId || ctxRes.data.job.id,
+            source: ctxRes.data.adapter?.label || ctxRes.data.job.source,
+          });
+        }
+      }
 
       // Check if backend sync is available
       if (settingsData.autoSync && (window as any).chrome?.runtime?.id) {
@@ -120,22 +146,22 @@ export default function Popup() {
   async function syncWithBackend() {
     setSyncing(true);
     try {
-      const [storedBackend, defaultBackend] = await Promise.all([
-        new Promise(resolve => chrome.storage.sync.get("backendUrl", resolve)),
-        Promise.resolve("http://localhost:8000")
-      ]);
-      const backendUrl = String((storedBackend as any)?.backendUrl || defaultBackend).replace(/\/+$/, "");
-      const response = await fetch(`${backendUrl}/api/v1/jobs`, {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
+      const storedLocal: any = await new Promise((resolve) =>
+        chrome.storage.local.get(["backendUrl", "ai_backend_url"], resolve)
+      );
+      const backendUrl = String(
+        storedLocal?.ai_backend_url || storedLocal?.backendUrl || "http://localhost:8000"
+      ).replace(/\/+$/, "");
+      const res: any = await sendMessageToBackground({
+        type: "JOBPILOT_SYNC_WITH_BACKEND",
+        backendUrl,
       });
-      if (response.ok) {
-        const jobs = await response.json();
-        await setStorage("jobs", jobs);
-        setJobs(jobs);
-        showNotification("Synced jobs from backend", "success");
+      if (res?.success) {
+        const updatedJobs = await getStorage("jobs", []);
+        setJobs(updatedJobs);
+        showNotification(`Synced ${res.jobsSynced ?? updatedJobs.length} jobs from backend`, "success");
       } else {
-        showNotification("Failed to sync jobs: " + response.status, "error");
+        showNotification(res?.error || "Failed to sync jobs from backend", "error");
       }
     } catch (error) {
       console.error("Sync failed:", error);
@@ -179,25 +205,33 @@ export default function Popup() {
   }
 
   async function autofill() {
-    if (!selectedResume) {
-      showNotification("Please select a resume", "error");
-      return;
-    }
-
     setStatus("loading");
     try {
-      const response = await sendMessageToBackground({
+      const response: any = await sendMessageToBackground({
         type: "JOBPILOT_AUTOFILL_REQUEST",
         jobId: detectedJob?.jobId,
         resumeId: selectedResume,
         mode: "assisted",
+        allowSensitive: false,
       });
 
       if (response?.success) {
-        showNotification(`Autofilled ${response.filledFields}/${response.totalFields} fields`, "success");
+        const verified = response.verified ?? response.filledFields ?? 0;
+        const needsReview = response.needsReview ?? 0;
+        const failed = response.failed ?? 0;
+        const skipped = Array.isArray(response.skipped) ? response.skipped.length : 0;
+        setFillSummary({
+          detected: response.totalFields ?? verified + needsReview + failed + skipped,
+          filled: response.filledFields ?? verified,
+          verified,
+          needsReview,
+          failed,
+          skipped,
+        });
+        showNotification(`Verified ${verified}/${response.totalFields ?? verified} fields (manual submit required)`, "success");
         setApplicationStatus("autofilled");
       } else {
-        showNotification("Autofill failed", "error");
+        showNotification(response?.error || "Autofill failed", "error");
       }
     } catch (error) {
       showNotification("Autofill failed", "error");
@@ -285,6 +319,42 @@ export default function Popup() {
           <p style={{ fontSize: 10, color: "#6b7280", margin: 0 }}>v{chrome.runtime.getManifest().version}</p>
         </div>
       </div>
+
+      {pageContext?.adapter && (
+        <div className="section">
+          <div className="section-title">ATS &amp; Page Status</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}>
+            <b>{pageContext.adapter.label}</b>
+            <span className={`score-badge ${
+              pageContext.adapter.supportLevel === "verified" ? "score-high"
+                : pageContext.adapter.supportLevel === "partially_verified" ? "score-medium" : "score-low"
+            }`}>
+              {pageContext.adapter.supportLevel || "experimental"}
+            </span>
+          </div>
+          {(Array.isArray(pageContext.inaccessibleFrames) ? pageContext.inaccessibleFrames.length : pageContext.inaccessibleFrames || 0) > 0 && (
+            <div className="job-meta" style={{ color: "#92400e", marginTop: 4 }}>
+              ⚠ {Array.isArray(pageContext.inaccessibleFrames) ? pageContext.inaccessibleFrames.length : pageContext.inaccessibleFrames} cross-origin iframe(s) cannot be inspected directly.
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+            <button className="btn btn-success" style={{ flex: 1 }} onClick={autofill} disabled={status === "loading"}>
+              ✏️ Safe Autofill
+            </button>
+            <button className="btn btn-secondary" onClick={syncWithBackend} disabled={syncing}>
+              {syncing ? "Syncing..." : "Sync"}
+            </button>
+          </div>
+          {fillSummary && (
+            <div className="job-meta" style={{ marginTop: 6, color: "#1f2937" }}>
+              Detected: {fillSummary.detected} • Verified: {fillSummary.verified} • Needs review: {fillSummary.needsReview} • Skipped: {fillSummary.skipped}
+            </div>
+          )}
+          <div className="job-meta" style={{ marginTop: 4 }}>
+            Manual submit only: JobPilot never clicks final Submit automatically.
+          </div>
+        </div>
+      )}
 
       {profile && (
         <div className="section">
@@ -378,10 +448,21 @@ export default function Popup() {
           </div>
           {applicationStatus === "autofilled" && (
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button className="btn btn-success" style={{ flex: 1 }}>
-                ✅ Review & Submit
+              <button
+                className="btn btn-success"
+                style={{ flex: 1 }}
+                onClick={openSidePanel}
+              >
+                ✅ Review &amp; Confirm
               </button>
-              <button className="btn btn-secondary" style={{ flex: 1 }}>
+              <button
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  setApplicationStatus("idling");
+                  showNotification("Autofill state reset. Review page before filling again.", "info");
+                }}
+              >
                 ↩ Start Over
               </button>
             </div>
@@ -401,7 +482,12 @@ export default function Popup() {
             Open Side Panel
           </span>
         </button>
-        <button className="btn" style={{ width: "100%", background: "#0f766e" }} onClick={() => {
+        <button className="btn btn-secondary" style={{ width: "100%" }} onClick={() => {
+          chrome.tabs.create({ url: chrome.runtime.getURL("ai-settings.html") });
+        }}>
+          AI &amp; Privacy Settings
+        </button>
+        <button className="btn" style={{ width: "100%", background: "#0f766e", color: "white" }} onClick={() => {
           chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
         }}>
           Open Command Center (2.0)

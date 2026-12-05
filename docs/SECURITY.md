@@ -1,100 +1,37 @@
-# Security
+# Security Architecture & Hardening
 
-## Controls implemented
+## Verified Controls (2026-12-05)
 
-### Authentication
+1. **Fail-Closed Secrets & Production Boot Checks (`backend/app/main.py`):**
+   - Rejects weak/default `SECRET_KEY` (`<32` chars or template placeholder) when `ENVIRONMENT=production`.
+   - Rejects wildcard `BACKEND_CORS_ORIGINS` (`*`) in production; allows explicit origins only, including `http://localhost:3000` and `http://127.0.0.1:3000` for local development.
+2. **Authentication, Rate Limiting & Password Safety:**
+   - JWT verification pins allowed symmetric HMAC algorithms (`HS256` / configured `ALGORITHM`) and rejects `alg=none` or unexpected algorithms; `POST /api/v1/auth/logout` revokes tokens via persistent `revoked_tokens` JTI blocklist (+ optional Redis); `POST /api/v1/auth/change-password`, `forgot-password`, `reset-password`, and `verify-email` implemented; SMTP fails honestly with HTTP `503` when unconfigured.
+   - Passwords bounded to `<=72` UTF-8 bytes in `UserCreate` and `UserUpdate` (`422` validation error instead of bcrypt `500`).
+   - Login throttle (`backend/app/core/rate_limit.py`) extracts the right-most trusted proxy hop, supports shared Redis storage when configured (reporting `"redis"` vs single-process `"memory"` in `/api/v1/health`), uses O(1)-amortized pruning to resist 10k+ flood keys without evicting victim buckets, and enforces per-email caps.
+   - Browser auth stores access tokens in `sessionStorage` (`jobpilot_access_token`), not `localStorage`, and `Cache-Control: no-store` is enforced on sensitive API routes.
+3. **Encryption at Rest & Cross-User Isolation:**
+   - Uploaded resumes are encrypted before atomic binary `0600` (`0700` dir) storage using AES-256-GCM (`JPR1` format, unique 96-bit nonce, per-user AAD binding) via dedicated `RESUME_ENCRYPTION_KEY`, with ownership checks before in-memory decryption and safe key-rotation CLI (`backend/app/services/encryption_migration.py`).
+   - OAuth `access_token`, `refresh_token`, and `credentials_json` are encrypted at rest via `OAUTH_ENCRYPTION_KEY` (`enc:v1` format) and never equal `SECRET_KEY`.
+   - Production startup fails closed when `SECRET_KEY`, `RESUME_ENCRYPTION_KEY`, or `OAUTH_ENCRYPTION_KEY` is missing, weak, or shared.
+   - Resumes, saved jobs, applications, cover letters, screening answers, saved searches, and interviews are strictly scoped by `current_user.id` (`403`/`404` on cross-user access, verified in PostgreSQL integration and E2E tests).
+4. **Chrome Extension Privacy & Safety:**
+   - All extension profile, resume, job, application, and credential data are stored strictly in `chrome.storage.local` (never `chrome.storage.sync`), with explicit JSON export and full local delete controls.
+   - Sensitive fields (work authorization, visa, EEO, demographic, government ID, financial) require explicit per-field user opt-in; final submission never executes automatically.
+4. **Input & Document Validation:**
+   - Resume uploads validate extensions (`pdf`, `docx`, `txt`), magic bytes, UTF-8 text, ZIP-bomb bounds, and reject XML `<!DOCTYPE` / `<!ENTITY` entities (XXE protection verified).
+   - `http://` / `https://` scheme validation rejects `javascript:` XSS URLs on jobs and applications.
+5. **Subscription & AI Cost Safety:**
+   - Non-admin users cannot self-upgrade to paid subscription tiers (`403` enforced).
+   - OpenRouter models without the `:free` suffix are rejected by `is_trusted_destination()` (`ai_providers.py`) and extension `ai-router.ts` when `allowPaid` is false.
+6. **Local Companion Bridge (`backend/app/companion.py`):**
+   - Binds to `127.0.0.1:11435` only, requires Bearer token (`~/.jobpilot-companion-token`), enforces strict origin allowlist (`403` on untrusted origins), and logs zero prompt/resume text.
+7. **Zero-Auto-Submit Guarantee:**
+   - Neither backend automation nor Chrome extension autofill submits applications without explicit human confirmation.
 
-- bcrypt password hashing via passlib.
-- HS256 JWT with a required 32+ character secret; access tokens are short-lived
-  and include `iat`, `nbf`, `jti`, `sub` and `type`.
-- Login failure throttle: 8 failures per 5 minutes per email+IP; the counter is
-  in-process and should move to Redis if the service is scaled.
-- Refresh token rotation returns 501 rather than accepting an unrevocable
-  stateless token.
-- Login updates `login_at`/`login_count`; inactive users are rejected.
-- There is no public user-list endpoint; cross-account resource access returns
-  404.
+## Vulnerability & Static Scans (2026-12-05)
 
-### Authorization
-
-- Jobs and applications are scoped to the authenticated user where ownership
-  exists.
-- Global job writes require an admin role.
-- Scheduled-job deletion, automation logs, screening answers and application
-  events verify ownership.
-- Human confirmation is required before a submission is recorded.
-
-### Input and files
-
-- Pydantic validation with bounded lengths and strict literals for statuses and
-  chat requests.
-- Upload limit 10 MB; extension + magic-byte validation; DOCX zip structure
-  check; path traversal prevented by UUID filenames and a resolved user root.
-- AI proxy body limit 64 KB, max 40 messages and 16k characters per message.
-- SQLAlchemy parameterized queries throughout; no raw string interpolation with
-  user input.
-
-### Web and CORS
-
-- Explicit origin allowlist; wildcard CORS is refused in production.
-- Credentials enabled only with explicit origins.
-- Backend: `X-Content-Type-Options`, `X-Frame-Options: DENY`,
-  `Referrer-Policy`, `Permissions-Policy`, HSTS in production and
-  `Cache-Control: no-store` for auth/user responses.
-- Frontend: Next.js `headers()` emits HSTS, `nosniff`, `DENY`, a restrictive
-  `Permissions-Policy` and a CSP whose `connect-src` is derived from the
-  configured API origin. `script-src` still needs `'unsafe-inline'` because
-  Next.js emits inline hydration bootstraps; a nonce-based CSP is the next
-  hardening step.
-
-### Secrets and data
-
-- `.env`, keys, databases, browser profiles and runtime artifacts are
-  git-ignored.
-- Provider keys are server-side only and never logged or returned.
-- AI usage logs store content only when `AI_LOG_CONTENT=true`.
-- No production secrets are in source control.
-
-## Dependency audit results (2026-12-05)
-
-| Ecosystem | Tool | Result |
-|---|---|---|
-| Python | `pip-audit -r requirements.txt` | **No known vulnerabilities** |
-| Frontend | `npm audit` | **0 vulnerabilities** |
-| Extension | `npm audit --audit-level=high` | **0 vulnerabilities** after Vite/esbuild upgrade |
-| Secret scan | staged-diff regex + review | No credentials found |
-
-The frontend is on `next@16.5.0` / React `19.3.1`; the previous Next 15.3.3
-critical/high advisories are no longer present. Python migrated from
-`python-jose` to `PyJWT 2.15.1`; the vulnerable `ecdsa` dependency is gone.
-
-## Residual risks and limitations
-
-1. **In-process login throttle** is per instance. A multi-worker deployment
-   needs a shared store (Redis). Current deployment is one instance.
-2. **sessionStorage token**: the token is not an HttpOnly cookie, so a successful
-   XSS could read it. The app renders React text (no `dangerouslySetInnerHTML`)
-   and does not evaluate user HTML; a strict CSP should be added at the frontend
-   host.
-3. **No email verification delivery**: registration marks accounts verified.
-   This is an explicit product limitation, not a claim that email was verified.
-4. **Hosted AI privacy**: if an operator configures Groq/OpenRouter/Gemini,
-   prompts leave the device. The UI labels this and the default remains local.
-5. **Extension host permissions** are broad (`<all_urls>`) because it supports
-   many ATS domains. The manifest should be narrowed as vendor coverage is
-   proven. It does not bypass CAPTCHA/auth.
-6. **Free provider terms** change; a provider must be re-validated before
-   enabling it. No paid provider is configured.
-7. **Database backups** depend on the Neon plan. A restore drill must be done
-   before production promotion.
-8. **Integration credentials are write-only at the API but stored as plaintext
-   columns** (`user_integrations.access_token` / `refresh_token`). They are no
-   longer serialized to any response, but database-level encryption or a
-   dedicated secret store is still required before production use of third-party
-   integrations.
-
-## Release gates
-
-A release is blocked by any critical/high vulnerability without a documented
-compensating control, any failed mandatory test, or any unverified core workflow.
-Security checks are not silenced with `|| true`.
+- `pip-audit`: `0` known vulnerabilities.
+- `frontend` `npm audit --audit-level=high`: `0` vulnerabilities.
+- `apps/extension` `npm audit --audit-level=high`: `0` vulnerabilities (`setimmediate` transitive polyfill aliased to `safe-setimmediate.js` without `new Function`).
+- Static sink & secret regex scan (`backend/app`, `frontend/src`, `apps/extension/src`): `0` live `eval`/`new Function`/`innerHTML`/`dangerouslySetInnerHTML`, `0` hardcoded API keys.

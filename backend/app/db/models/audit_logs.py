@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text, JSON, func, UniqueConstraint, CheckConstraint
 from sqlalchemy.orm import relationship
 
-from backend.app.db.base import Base
+from ..base import Base
 
 
 class AuditLog(Base):

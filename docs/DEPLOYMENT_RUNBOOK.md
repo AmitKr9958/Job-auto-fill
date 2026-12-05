@@ -25,7 +25,7 @@
 - [ ] Target database confirmed **staging** (Neon staging branch or disposable `*_test`/`*_ci`). Never production without approval.
 - [ ] Migration history inspected: `alembic current`, `alembic heads`, `alembic history --verbose`.
 - [ ] Staging backup/export taken (or a fresh staging branch created).
-- [ ] Environment variables reviewed: strong `SECRET_KEY`, staging `DATABASE_URL`, exact CORS origins, AI provider/model/allowlist, no wildcard CORS, no paid fallback.
+- [ ] Environment variables reviewed: strong `SECRET_KEY`, distinct `RESUME_ENCRYPTION_KEY` & `OAUTH_ENCRYPTION_KEY`, staging `DATABASE_URL`, exact CORS origins, AI provider/model/allowlist, no wildcard CORS, no paid fallback.
 - [ ] CI workflows green on the commit (backend, migration, frontend, extension, audits) — if the platform can run them.
 - [ ] Rollback target identified: previous known-good backend deploy/commit and frontend deployment, plus a DB restore point.
 
@@ -74,7 +74,7 @@ Expect `database: ok` (or a truthful degraded status) and the deployed commit/en
 
 1. Create/use the **staging** Vercel project; do not use the existing `jobpilot-pro.vercel.app` (another application).
 2. Root directory `frontend`, build `npm run build`, install `npm ci`.
-3. Set `NEXT_PUBLIC_API_URL=https://<staging-backend>/api/v1` (no trailing slash; verify the backend prefix).
+3. Set `NEXT_PUBLIC_API_URL=https://<staging-backend>` (root origin, e.g. `https://jobpilot-pro-api-staging.onrender.com`; `next build` aborts if missing or localhost without explicit dev flag).
 4. Deploy to a preview/staging branch first. Confirm the build output and that no `localhost`/secret appears in the bundle.
 5. Verify the backend CORS allows the exact Vercel staging origin.
 6. Open the staging URL in a fresh Chrome profile; sign up a disposable account; verify the dashboard, jobs, match, applications, resume, and settings.

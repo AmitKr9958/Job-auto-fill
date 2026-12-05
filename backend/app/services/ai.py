@@ -984,3 +984,222 @@ async def _log_usage(
     finally:
         if session is not None:
             session.close()
+
+
+# ---------------------------------------------------------------------------
+# Career Assistant / JD Analysis / Skills Gap / Interview Prep
+# ---------------------------------------------------------------------------
+
+async def analyze_job_description(
+    *,
+    job_title: str,
+    job_description: str,
+    profile: Dict[str, Any],
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Analyze a job description against candidate facts; falls back deterministically."""
+    from .match import _extract_required_skills
+
+    required_skills = _extract_required_skills(job_description or "", job_title or "")
+    cand_skills_raw = profile.get("skills") or []
+    cand_skills = [
+        str(s.get("name") if isinstance(s, dict) else s).strip()
+        for s in cand_skills_raw
+        if (s.get("name") if isinstance(s, dict) else s)
+    ]
+    cand_lower = {s.lower() for s in cand_skills}
+    matched = [s for s in required_skills if s.lower() in cand_lower]
+    missing = [s for s in required_skills if s.lower() not in cand_lower]
+
+    if (settings.AI_PROVIDER or "").strip().lower() != "off":
+        prompt = (
+            f"Analyze this job posting for {job_title} using ONLY the provided job description and candidate profile.\n"
+            f"Job description:\n{(job_description or '')[:8000]}\n\n"
+            f"Candidate skills: {', '.join(cand_skills) or 'None listed'}\n"
+            f"Candidate headline: {profile.get('headline') or 'N/A'}\n\n"
+            "Provide: 1) Key responsibilities (3 bullets), 2) Core qualifications, "
+            "3) Honest fit assessment based only on listed skills, 4) Resume tailoring tips. "
+            "Do not invent skills or experience."
+        )
+        t0 = time.monotonic()
+        try:
+            body = await _chat(
+                [
+                    {"role": "system", "content": "You are a factual career advisor. Never invent candidate facts."},
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=900,
+                temperature=0.2,
+            )
+            text = _extract_content(body)
+            usage = _usage_from(body)
+            await _log_usage(
+                "job_analysis",
+                model=body.get("model"),
+                prompt_tokens=usage["prompt_tokens"],
+                completion_tokens=usage["completion_tokens"],
+                latency=time.monotonic() - t0,
+                cost_usd=None,
+                input_text=job_title,
+                output_text=text,
+                user_id=user_id,
+            )
+            if text:
+                return {
+                    "analysis": text,
+                    "required_skills": required_skills,
+                    "matched_skills": matched,
+                    "missing_skills": missing,
+                    "provider": settings.AI_PROVIDER,
+                    "model": body.get("model") or _effective_model(),
+                }
+        except AIUnavailableError:
+            pass
+
+    return {
+        "analysis": (
+            f"Role: {job_title}\n"
+            f"Extracted skills ({len(required_skills)}): {', '.join(required_skills) or 'None extracted'}\n"
+            f"Matched from your profile ({len(matched)}): {', '.join(matched) or 'None'}\n"
+            f"Missing from your profile ({len(missing)}): {', '.join(missing) or 'None'}\n"
+            "Note: This is a deterministic keyword comparison (AI provider unavailable or disabled)."
+        ),
+        "required_skills": required_skills,
+        "matched_skills": matched,
+        "missing_skills": missing,
+        "provider": "deterministic",
+        "model": None,
+    }
+
+
+async def generate_interview_prep(
+    *,
+    job_title: str,
+    job_description: str,
+    profile: Dict[str, Any],
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Generate role-specific interview preparation questions and grounded talking points."""
+    from .match import _extract_required_skills
+
+    req = _extract_required_skills(job_description or "", job_title or "")
+    cand_skills = [
+        str(s.get("name") if isinstance(s, dict) else s).strip()
+        for s in (profile.get("skills") or [])
+        if (s.get("name") if isinstance(s, dict) else s)
+    ]
+
+    if (settings.AI_PROVIDER or "").strip().lower() != "off":
+        prompt = (
+            f"Prepare interview questions and honest talking points for {job_title}.\n"
+            f"Job description:\n{(job_description or '')[:8000]}\n"
+            f"Candidate headline: {profile.get('headline') or 'N/A'}\n"
+            f"Candidate skills: {', '.join(cand_skills) or 'None listed'}\n"
+            "Include 5 likely technical/behavioral questions and how to highlight ONLY real listed skills without inventing achievements."
+        )
+        t0 = time.monotonic()
+        try:
+            body = await _chat(
+                [
+                    {"role": "system", "content": "You are a factual interview coach. Never invent candidate experience."},
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=1000,
+                temperature=0.3,
+            )
+            text = _extract_content(body)
+            usage = _usage_from(body)
+            await _log_usage(
+                "interview_prep",
+                model=body.get("model"),
+                prompt_tokens=usage["prompt_tokens"],
+                completion_tokens=usage["completion_tokens"],
+                latency=time.monotonic() - t0,
+                cost_usd=None,
+                input_text=job_title,
+                output_text=text,
+                user_id=user_id,
+            )
+            if text:
+                return {
+                    "prep_guide": text,
+                    "focus_skills": req[:10],
+                    "provider": settings.AI_PROVIDER,
+                    "model": body.get("model") or _effective_model(),
+                }
+        except AIUnavailableError:
+            pass
+
+    questions = [
+        f"Walk through a project where you applied {skill}."
+        for skill in (req[:4] or ["your core technical skills"])
+    ] + [f"Why are you interested in the {job_title} role, and how does your background fit?"]
+    return {
+        "prep_guide": "\n".join(f"- {q}" for q in questions),
+        "focus_skills": req[:10],
+        "provider": "deterministic",
+        "model": None,
+    }
+
+
+async def career_assistant_reply(
+    *,
+    message: str,
+    profile: Dict[str, Any],
+    job_context: Optional[str] = None,
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Answer a user career-assistant query grounded strictly in profile & job context."""
+    skills = [
+        str(s.get("name") if isinstance(s, dict) else s).strip()
+        for s in (profile.get("skills") or [])
+        if (s.get("name") if isinstance(s, dict) else s)
+    ]
+    prompt = (
+        f"Candidate headline: {profile.get('headline') or 'N/A'}\n"
+        f"Skills: {', '.join(skills) or 'None listed'}\n"
+        f"Job context: {(job_context or 'None provided')[:4000]}\n\n"
+        f"User question: {message[:4000]}"
+    )
+    if (settings.AI_PROVIDER or "").strip().lower() != "off":
+        t0 = time.monotonic()
+        try:
+            body = await _chat(
+                [
+                    {"role": "system", "content": "You are JobPilot Pro's career assistant. Be concise, factual, and never fabricate candidate experience or credentials."},
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=900,
+                temperature=0.3,
+            )
+            text = _extract_content(body)
+            usage = _usage_from(body)
+            await _log_usage(
+                "career_assistant",
+                model=body.get("model"),
+                prompt_tokens=usage["prompt_tokens"],
+                completion_tokens=usage["completion_tokens"],
+                latency=time.monotonic() - t0,
+                cost_usd=None,
+                input_text=message[:500],
+                output_text=text,
+                user_id=user_id,
+            )
+            if text:
+                return {
+                    "reply": text,
+                    "provider": settings.AI_PROVIDER,
+                    "model": body.get("model") or _effective_model(),
+                }
+        except AIUnavailableError:
+            pass
+
+    return {
+        "reply": (
+            "The AI model is currently unreachable or disabled. "
+            f"Based on your stored profile ({len(skills)} listed skills), review the target role's "
+            "required qualifications and tailor your summary with matching verified skills."
+        ),
+        "provider": "deterministic",
+        "model": None,
+    }

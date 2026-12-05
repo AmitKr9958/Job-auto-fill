@@ -3,17 +3,16 @@
 
 
 from datetime import datetime
-from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ConfigDict
 
 
 
 class ResumeCreate(BaseModel):
-    title: str = "Untitled Resume"
-    file_path: str
-    file_type: str = "pdf"  # pdf | docx | txt
+    title: str = Field(default="Untitled Resume", min_length=1, max_length=255)
+    file_path: str = Field(min_length=1, max_length=1024)
+    file_type: Literal["pdf", "docx", "txt"] = "pdf"
 
 
 class ResumeUpdate(BaseModel):

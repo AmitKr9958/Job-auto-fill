@@ -44,14 +44,6 @@ class ScreeningAnswerRead(BaseModel):
 
 # Interview
 # --------------------------------------------------------------------------- #
-    stage: str
-    status: str = "upcoming"
-    scheduled_date: Optional[str] = None
-    interview_date: Optional[str] = None
-    interviewer: Optional[str] = None
-    notes: Optional[str] = None
-
-
 class InterviewRecordRead(BaseModel):
     id: int
     user_id: int
@@ -59,8 +51,8 @@ class InterviewRecordRead(BaseModel):
     job_id: Optional[int] = None
     stage: str
     status: str = "upcoming"
-    scheduled_date: Optional[str] = None
-    interview_date: Optional[str] = None
+    scheduled_date: Optional[date] = None
+    interview_date: Optional[date] = None
     interviewer: Optional[str] = None
     notes: Optional[str] = None
 
@@ -72,10 +64,11 @@ class InterviewRecordRead(BaseModel):
 
 class InterviewRecordCreate(BaseModel):
     job_id: int
+    application_id: Optional[int] = None
     stage: str
     status: str = "upcoming"
-    scheduled_date: Optional[str] = None
-    interview_date: Optional[str] = None
+    scheduled_date: Optional[date] = None
+    interview_date: Optional[date] = None
     interviewer: Optional[str] = None
     notes: Optional[str] = None
 
@@ -94,8 +87,8 @@ class AutomationTaskRead(BaseModel):
     task_type: str
     status: str = "queued"
     payload_json: Optional[str] = None
-    started_at: Optional[str] = None
-    completed_at: Optional[str] = None
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
 
@@ -152,7 +145,7 @@ class SubscriptionRead(BaseModel):
     user_id: int
     plan: str
     status: str = "active"
-    current_period_end: Optional[str] = None
+    current_period_end: Optional[date] = None
     off_count: int = 0
     seat_count: int = 1
     is_active: bool = True
@@ -206,9 +199,9 @@ class ResumeOptimizeIn(BaseModel):
 
     master_sections: Dict[str, Any] = Field(default_factory=dict)
     job_id: Optional[int] = None
-    job_title: str = Field(min_length=1)
-    job_description: str = Field(min_length=1)
-    company_summary: Optional[str] = None
+    job_title: str = Field(min_length=1, max_length=512)
+    job_description: str = Field(min_length=1, max_length=25000)
+    company_summary: Optional[str] = Field(default=None, max_length=5000)
     profile: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -229,19 +222,19 @@ class ResumeOptimizeOut(BaseModel):
 class CoverLetterGenerateIn(BaseModel):
     """Request to draft a cover letter."""
 
-    job_title: str = Field(min_length=1)
-    job_description: str = Field(min_length=1)
-    company_summary: Optional[str] = None
+    job_title: str = Field(min_length=1, max_length=512)
+    job_description: str = Field(min_length=1, max_length=25000)
+    company_summary: Optional[str] = Field(default=None, max_length=5000)
     profile: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ScreeningAnswersGenerateIn(BaseModel):
     """Request to draft screening-question answers."""
 
-    job_title: str = Field(min_length=1)
-    job_description: str = Field(min_length=1)
+    job_title: str = Field(min_length=1, max_length=512)
+    job_description: str = Field(min_length=1, max_length=25000)
     profile: Dict[str, Any] = Field(default_factory=dict)
-    questions: List[str] = Field(default_factory=list)
+    questions: List[str] = Field(default_factory=list, max_length=25)
 
 
 class JobSearchHistoryRead(BaseModel):
@@ -292,6 +285,33 @@ class JobSearchHistoryCreate(BaseModel):
     query: str
     filters_json: Optional[str] = None
     result_count: int = 0
+
+
+class SavedSearchCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    query: str = Field(default="", max_length=512)
+    filters_json: Optional[str] = Field(default="{}", max_length=10000)
+    is_alert_enabled: bool = False
+
+
+class SavedSearchUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    query: Optional[str] = Field(default=None, max_length=512)
+    filters_json: Optional[str] = Field(default=None, max_length=10000)
+    is_alert_enabled: Optional[bool] = None
+
+
+class SavedSearchRead(BaseModel):
+    id: int
+    user_id: int
+    name: str
+    query: str
+    filters_json: Optional[str] = None
+    is_alert_enabled: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AuditLogRead(BaseModel):

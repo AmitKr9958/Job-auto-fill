@@ -17,8 +17,8 @@ class UserIntegration(Base, SoftDeleteMixin):
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     platform = Column(String(128), nullable=False)  # linkedin | glassdoor | naukri | indeed
-    access_token = Column(String(2048), nullable=True)
-    refresh_token = Column(String(2048), nullable=True)
+    access_token = Column(String(4096), nullable=True)
+    refresh_token = Column(String(4096), nullable=True)
     expires_at = Column(Date, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     credentials_json = Column(String(40000), nullable=True)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import and_
@@ -54,7 +56,15 @@ def application_mark_submitted(db: Session, user_id: int, application_id: int, p
 
 
 def application_create_event(db: Session, application_id: int, event_type: str, payload: Optional[Dict] = None) -> models.ApplicationEvent:
-    ev = models.ApplicationEvent(application_id=application_id, event_type=event_type, payload=payload)
+    # ``payload`` is a VARCHAR in the schema; dicts must be serialised or the
+    # driver rejects the insert (notably on PostgreSQL).
+    encoded = json.dumps(payload, default=str) if payload is not None else None
+    ev = models.ApplicationEvent(
+        application_id=application_id,
+        event_type=event_type,
+        payload=encoded,
+        occurred_at=date.today(),
+    )
     db.add(ev)
     return ev
 
@@ -107,14 +117,27 @@ def notification_prefs_list(db: Session, user_id: int) -> List[models.Notificati
     return db.query(models.NotificationPreference).filter(models.NotificationPreference.user_id == user_id).all()
 
 
-def notification_preference_upsert(db: Session, user_id: int, channel: str, is_enabled: bool = True, frequency: str = "immediate") -> models.NotificationPreference:
+def notification_preference_upsert(
+    db: Session,
+    user_id: int,
+    channel: str,
+    is_enabled: Optional[bool] = True,
+    frequency: Optional[str] = "immediate",
+) -> models.NotificationPreference:
     np = db.query(models.NotificationPreference).filter(models.NotificationPreference.user_id == user_id, models.NotificationPreference.channel == channel).first()
     if np is None:
-        np = models.NotificationPreference(user_id=user_id, channel=channel, is_enabled=is_enabled, frequency=frequency)
+        np = models.NotificationPreference(
+            user_id=user_id,
+            channel=channel,
+            is_enabled=True if is_enabled is None else is_enabled,
+            frequency="immediate" if frequency is None else frequency,
+        )
         db.add(np)
     else:
-        np.is_enabled = is_enabled
-        np.frequency = frequency
+        if is_enabled is not None:
+            np.is_enabled = is_enabled
+        if frequency is not None:
+            np.frequency = frequency
     return np
 
 
@@ -148,21 +171,93 @@ def subscription_upsert(db: Session, user_id: int, plan: str = "freelance", stat
 
 
 # --------------------------------------------------------------------------- #
-# Integrations
+# Integrations (AES-256-GCM encrypted OAuth credentials)
 # --------------------------------------------------------------------------- #
 def integration_get_by_user_and_platform(db: Session, user_id: int, platform: str) -> Optional[models.UserIntegration]:
-    return db.query(models.UserIntegration).filter(models.UserIntegration.user_id == user_id, models.UserIntegration.platform == platform).first()
+    return (
+        db.query(models.UserIntegration)
+        .filter(
+            models.UserIntegration.user_id == user_id,
+            models.UserIntegration.platform == platform,
+            models.UserIntegration.is_deleted != True,  # noqa: E712
+        )
+        .first()
+    )
+
+
+def integration_list_by_user(db: Session, user_id: int) -> List[models.UserIntegration]:
+    return (
+        db.query(models.UserIntegration)
+        .filter(
+            models.UserIntegration.user_id == user_id,
+            models.UserIntegration.is_deleted != True,  # noqa: E712
+        )
+        .order_by(models.UserIntegration.platform)
+        .all()
+    )
 
 
 def integration_upsert(db: Session, user_id: int, platform: str, **kw) -> models.UserIntegration:
+    from ..core.encryption import encrypt_oauth_secret
+
+    clean = {k: v for k, v in kw.items() if v is not None}
+    for secret_field in ("access_token", "refresh_token", "credentials_json"):
+        if secret_field in clean and clean[secret_field] != "":
+            clean[secret_field] = encrypt_oauth_secret(
+                str(clean[secret_field]),
+                user_id=user_id,
+                platform=platform,
+                field=secret_field,
+            )
+
     i = integration_get_by_user_and_platform(db, user_id, platform)
     if i is None:
-        i = models.UserIntegration(user_id=user_id, platform=platform, **kw)
+        i = models.UserIntegration(user_id=user_id, platform=platform, **clean)
         db.add(i)
     else:
-        for k, v in kw.items():
+        for k, v in clean.items():
             setattr(i, k, v)
     return i
+
+
+def integration_get_decrypted(db: Session, user_id: int, platform: str) -> Optional[Dict[str, Any]]:
+    """Internal helper: decrypt OAuth tokens for server-side use and check expiry."""
+    from ..core.encryption import EncryptionError, _is_deployed_env, decrypt_oauth_secret, is_encrypted_secret
+
+    row = integration_get_by_user_and_platform(db, user_id, platform)
+    if row is None or not row.is_active:
+        return None
+    expired = bool(row.expires_at and row.expires_at < datetime.now(timezone.utc).date())
+    out: Dict[str, Any] = {
+        "platform": row.platform,
+        "expired": expired,
+        "expires_at": row.expires_at,
+        "access_token": None,
+        "refresh_token": None,
+    }
+    for field in ("access_token", "refresh_token"):
+        raw = getattr(row, field, None)
+        if raw:
+            if is_encrypted_secret(raw):
+                out[field] = decrypt_oauth_secret(raw, user_id=user_id, platform=platform, field=field)
+            elif _is_deployed_env():
+                raise EncryptionError("Unencrypted OAuth secret is forbidden in deployed environment")
+            else:
+                out[field] = raw
+    return out
+
+
+def integration_revoke(db: Session, user_id: int, platform: str) -> bool:
+    row = integration_get_by_user_and_platform(db, user_id, platform)
+    if row is None:
+        return False
+    row.access_token = None
+    row.refresh_token = None
+    row.credentials_json = None
+    row.is_active = False
+    row.soft_delete()
+    audit_create(db, user_id, "revoke_integration", "user_integration", row.id)
+    return True
 
 
 # --------------------------------------------------------------------------- #
@@ -247,21 +342,32 @@ def saved_job_refresh(db: Session, user_id: int) -> int:
     return still_open
 
 
+def _as_utc(dt):
+    from datetime import timezone
+
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def job_cleanup_expired(db: Session, user_id: Optional[int] = None) -> int:
     """Mark jobs as expired when past their closing date or stale for 7+ days.
 
     Jobs are global records (not owned per user); ``user_id`` is accepted only
     for signature compatibility with the per-user task loop.
     """
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
 
-    now = datetime.now()
+    now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=7)
     jobs = db.query(models.Job).filter(models.Job.job_status == "active").all()
     expired = 0
     for j in jobs:
         past_close = j.expires_date is not None and j.expires_date < now.date()
-        stale = j.updated_at is not None and j.updated_at < cutoff
+        updated = _as_utc(j.updated_at)
+        stale = updated is not None and updated < cutoff
         if past_close or stale:
             j.job_status = "expired"
             expired += 1
@@ -276,18 +382,21 @@ def job_score_boost(db: Session, user_id: int) -> int:
     Returns the number of jobs rescored. Returns 0 when the user has no profile
     yet — an unprofiled user has nothing to score against.
     """
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
 
     from ..services.match import upsert_match
 
     profile = db.query(models.UserProfile).filter(
         models.UserProfile.user_id == user_id,
-        models.UserProfile.is_deleted == False,  # noqa: E712
+        models.UserProfile.is_deleted != True,  # noqa: E712
     ).first()
     if profile is None:
         return 0
 
-    skills = db.query(models.Skill).filter(models.Skill.user_id == user_id).all()
+    skills = db.query(models.Skill).filter(
+        models.Skill.user_id == user_id,
+        models.Skill.is_deleted != True,  # noqa: E712
+    ).all()
     candidate = {
         "user_id": user_id,
         "full_name": profile.full_name,
@@ -296,13 +405,13 @@ def job_score_boost(db: Session, user_id: int) -> int:
         "total_experience_years": profile.total_experience_years,
         "relevant_experience_years": profile.relevant_experience_years,
         "skills": [
-            getattr(sk, "name", None) or getattr(sk, "skill_name", None)
+            {"name": getattr(sk, "name", None) or getattr(sk, "skill_name", None)}
             for sk in skills
+            if getattr(sk, "name", None) or getattr(sk, "skill_name", None)
         ],
     }
-    candidate["skills"] = [sk for sk in candidate["skills"] if sk]
 
-    cutoff = datetime.now() - timedelta(hours=24)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
     rows = db.query(models.JobMatchScore).join(
         models.Job, models.Job.id == models.JobMatchScore.job_id
     ).filter(
@@ -331,11 +440,12 @@ def job_alert_digest(db: Session, user_id: int, threshold: Optional[float] = Non
     already sent today. Idempotent by construction so a retried scheduler run
     cannot spam the user.
     """
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
 
     cutoff_score = (settings.MEDIUM_RELEVANCE_THRESHOLD * 100.0) if threshold is None else threshold
-    since = datetime.now() - timedelta(hours=24)
-    title = f"New job matches ({datetime.now().date().isoformat()})"
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(hours=24)
+    title = f"New job matches ({now.date().isoformat()})"
 
     already = db.query(models.Notification).filter(
         models.Notification.user_id == user_id,

@@ -4,10 +4,23 @@ from typing import Optional
 
 
 
+from urllib.parse import urlsplit
+
 from pydantic import BaseModel, Field, field_validator, ConfigDict
 
 from .base import BaseResponse, Paginated
 
+
+def _validate_http_url(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    s = v.strip()
+    if not s:
+        return None
+    parsed = urlsplit(s)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("URL must use http:// or https://")
+    return s
 
 
 class UserProfileCreate(BaseModel):
@@ -24,6 +37,11 @@ class UserProfileCreate(BaseModel):
     bio_summary: Optional[str] = None
     avatar_url: Optional[str] = None
 
+    @field_validator("linkedin_url", "portfolio_url", "avatar_url", mode="before")
+    @classmethod
+    def check_urls(cls, v):
+        return _validate_http_url(v) if isinstance(v, str) or v is None else v
+
 
 class UserProfileUpdate(BaseModel):
     full_name: Optional[str] = None
@@ -39,10 +57,10 @@ class UserProfileUpdate(BaseModel):
     bio_summary: Optional[str] = None
     avatar_url: Optional[str] = None
 
-    @field_validator("linkedin_url", "portfolio_url", mode="before")
+    @field_validator("linkedin_url", "portfolio_url", "avatar_url", mode="before")
     @classmethod
     def trim_optional_urls(cls, v):
-        return v.strip() if isinstance(v, str) else v
+        return _validate_http_url(v) if isinstance(v, str) or v is None else v
 
 
 class UserProfileRead(BaseModel):

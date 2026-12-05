@@ -37,7 +37,7 @@ function scheduleFieldRescan() {
       detectFormFields(document);
       scanFields(document); // tag Shadow DOM / iframe fields with stable IDs
     } catch { /* ignore transient DOM states */ }
-  }, 300);
+  }, 350);
 }
 
 // SPA navigation: re-run detection when the route changes without a reload.
@@ -47,16 +47,21 @@ watchSPA(() => {
   scheduleFieldRescan();
 });
 
-const observer = new MutationObserver(() => {
+const observer = new MutationObserver((mutations) => {
+  const hasRelevantMutation = mutations.some(
+    (m) => m.type === "childList" && (m.addedNodes.length > 0 || m.removedNodes.length > 0)
+  );
+  if (!hasRelevantMutation) return;
   processJobDetection();
   scheduleFieldRescan();
 });
 
-observer.observe(document.body, {
-  childList: true,
-  subtree: true,
-  characterData: true,
-});
+if (document.body) {
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+  });
+}
 
 /**
  * Process job detection on the current page
@@ -142,13 +147,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         url: location.href,
         title: document.title,
         bodyText: document.body?.innerText || "",
-      }).map((a) => ({ id: a.id, label: a.label }));
+      }).map((a) => ({
+        id: a.id,
+        label: a.label,
+        supportLevel: a.supportLevel,
+        limitations: a.limitations,
+      }));
+      const primaryAdapter = adapters.find((a) => a.id !== "generic") || adapters[0] || null;
       const fields = scanFields(document);
       sendResponse({
         type: "PAGE_CONTEXT",
         success: true,
         data: {
           ...detection,
+          adapter: primaryAdapter,
           adapters,
           inaccessibleFrames: inaccessibleFrames(document),
           fieldCount: fields.length,
@@ -164,7 +176,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "JOBPILOT_SCAN_FIELDS") {
     try {
-      sendResponse({ type: "FIELDS_SCANNED", success: true, data: scanFields(document) });
+      const fields = scanFields(document);
+      sendResponse({
+        type: "FIELDS_SCANNED",
+        success: true,
+        data: fields,
+        fields,
+        inaccessibleFrames: inaccessibleFrames(document),
+      });
     } catch (error: any) {
       sendResponse({ type: "ERROR", error: error.message, success: false });
     }
@@ -176,6 +195,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const result = applyUniversalMappings(message.mappings || [], {
         overwrite: message.overwrite === true,
         allowSensitive: message.allowSensitive === true,
+        allowSensitiveFields: Array.isArray(message.allowSensitiveFields)
+          ? message.allowSensitiveFields
+          : undefined,
       });
       sendResponse({ type: "UNIVERSAL_AUTOFILL_COMPLETE", ...result });
     } catch (error: any) {
@@ -185,8 +207,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === "JOBPILOT_GET_PROFILE") {
-    // Fetch profile from storage
-    chrome.storage.sync.get(["profile"], (result) => {
+    // Fetch profile from local storage only (no cross-device sync of PII)
+    chrome.storage.local.get(["profile"], (result) => {
       sendResponse({
         type: "PROFILE_FETCHED",
         profile: result.profile || null,
@@ -196,7 +218,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === "JOBPILOT_GET_RESUMES") {
-    chrome.storage.sync.get(["resumes"], (result) => {
+    chrome.storage.local.get(["resumes"], (result) => {
       sendResponse({
         type: "RESUMES_FETCHED",
         resumes: result.resumes || [],
@@ -206,6 +228,76 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   return false;
+});
+
+// ── Secure Frontend <-> Extension Bridge (exact origin allowlisting) ─────────
+const DEFAULT_BRIDGE_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"];
+
+async function isBridgeOriginAllowed(origin: string): Promise<boolean> {
+  if (!origin) return false;
+  const norm = origin.replace(/\/+$/, "");
+  if (DEFAULT_BRIDGE_ORIGINS.includes(norm)) return true;
+  const stored: any = await new Promise((resolve) =>
+    chrome.storage.local.get(["bridge_allowed_origins"], resolve),
+  );
+  const custom: string[] = Array.isArray(stored?.bridge_allowed_origins)
+    ? stored.bridge_allowed_origins
+    : [];
+  return custom.map((o) => String(o).replace(/\/+$/, "")).includes(norm);
+}
+
+window.addEventListener("message", async (event: MessageEvent) => {
+  if (event.source !== window) return;
+  const data = event.data;
+  if (!data || typeof data !== "object" || data.channel !== "JOBPILOT_EXTENSION_BRIDGE") return;
+  if (data.direction !== "page_to_extension" || typeof data.requestId !== "string") return;
+  const allowed = await isBridgeOriginAllowed(event.origin);
+  if (!allowed) return;
+
+  const action = String(data.action || "");
+  if (!["PING", "AI_STATUS", "AI_CHAT"].includes(action)) {
+    window.postMessage(
+      {
+        channel: "JOBPILOT_EXTENSION_BRIDGE",
+        direction: "extension_to_page",
+        requestId: data.requestId,
+        ok: false,
+        error: "Unsupported bridge action",
+      },
+      event.origin,
+    );
+    return;
+  }
+
+  try {
+    const resp: any = await sendMessageToBackground({
+      type: `JOBPILOT_BRIDGE_${action}`,
+      payload: data.payload || {},
+      pageOrigin: event.origin,
+    });
+    window.postMessage(
+      {
+        channel: "JOBPILOT_EXTENSION_BRIDGE",
+        direction: "extension_to_page",
+        requestId: data.requestId,
+        ok: !!resp?.success,
+        data: resp?.data ?? null,
+        error: resp?.error ?? null,
+      },
+      event.origin,
+    );
+  } catch (err: any) {
+    window.postMessage(
+      {
+        channel: "JOBPILOT_EXTENSION_BRIDGE",
+        direction: "extension_to_page",
+        requestId: data.requestId,
+        ok: false,
+        error: err?.message || "Extension bridge failed",
+      },
+      event.origin,
+    );
+  }
 });
 
 // Expose helpers for popup/side panel

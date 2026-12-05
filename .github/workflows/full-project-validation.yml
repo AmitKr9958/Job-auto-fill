@@ -88,8 +88,21 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install migration dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r backend/requirements.txt
-      - name: Apply migrations to a fresh PostgreSQL database
-        run: python -m alembic -c backend/alembic.ini upgrade head
+      - name: Apply migrations to a fresh PostgreSQL database (upgrade + downgrade + upgrade)
+        run: |
+          python -m alembic -c backend/alembic.ini upgrade head
+          python -m alembic -c backend/alembic.ini downgrade f4b8d2e6c910
+          python -m alembic -c backend/alembic.ini upgrade head
+      - name: Verify production fail-closed guard on weak/missing secrets
+        run: |
+          set +e
+          ENVIRONMENT=production SECRET_KEY=dev-secret-change-in-production python -c "import sys; sys.path.insert(0,'backend'); import app.main" 2>/dev/null
+          rc1=$?
+          ENVIRONMENT=production SECRET_KEY=ci-strong-jwt-secret-not-for-prod-1234567890abcd RESUME_ENCRYPTION_KEY="" python -c "import sys; sys.path.insert(0,'backend'); from app.core.encryption import validate_encryption_configuration; validate_encryption_configuration()" 2>/dev/null
+          rc2=$?
+          set -e
+          test "$rc1" -ne 0
+          test "$rc2" -ne 0
       - name: Build production backend Docker image
         run: docker build -f backend/Dockerfile -t jobpilot-backend:ci .
       - name: Start production container and verify migration plus health
@@ -144,8 +157,24 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install locked frontend dependencies
         run: npm ci
+      - name: Lint and typecheck Next.js frontend
+        run: npm run lint
+      - name: Verify production build fails without NEXT_PUBLIC_API_URL
+        run: |
+          set +e
+          NEXT_PUBLIC_API_URL= npm run build >/dev/null 2>&1
+          rc=$?
+          set -e
+          test "$rc" -ne 0
       - name: Build Next.js production bundle
-        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: https://jobpilot-pro-api-staging.onrender.com
+        run: |
+          npm run build
+          if grep -rnE "127\.0\.0\.1:8000|localhost:8000" .next/static; then
+            echo "ERROR: Localhost API URL leaked into production static bundle!"
+            exit 1
+          fi
 
   chrome-extension-build:
     name: Chrome MV3 extension build
@@ -163,6 +192,10 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Build Chrome extension
         run: npm run build
+      - name: Run extension unit & bundle security tests
+        run: |
+          node tests/unit-universal-engine.mjs
+          node tests/unit.mjs
       - name: Verify packaged MV3 assets
         run: |
           for file in manifest.json background.js content.js popup.js popup.html side_panel.js side_panel.html ai-settings.js dashboard.js; do

@@ -91,7 +91,7 @@ def delete_work_experience(
     ).first()
     if not inst:
         raise HTTPException(status_code=404, detail="Work experience not found")
-    inst.is_deleted = True
+    inst.soft_delete()
     db.commit()
     return None
 
@@ -133,7 +133,7 @@ def delete_education(
     ).first()
     if not inst:
         raise HTTPException(status_code=404, detail="Education entry not found")
-    inst.is_deleted = True
+    inst.soft_delete()
     db.commit()
     return None
 
@@ -175,7 +175,7 @@ def delete_skill(
     ).first()
     if not inst:
         raise HTTPException(status_code=404, detail="Skill not found")
-    inst.is_deleted = True
+    inst.soft_delete()
     db.commit()
     return None
 
@@ -217,6 +217,6 @@ def delete_certification(
     ).first()
     if not inst:
         raise HTTPException(status_code=404, detail="Certification not found")
-    inst.is_deleted = True
+    inst.soft_delete()
     db.commit()
     return None

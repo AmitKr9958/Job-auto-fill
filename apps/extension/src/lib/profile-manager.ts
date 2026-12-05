@@ -25,7 +25,7 @@ export interface CandidateProfile {
 export interface PersonalInfo {
   firstName: string;
   lastName: string;
-  headline: string; // e.g., "Senior Power BI Developer"
+  headline: string; // e.g., "Senior Data Analyst"
   location: string;
   willingToRelocate: boolean;
   workAuthorization: string;

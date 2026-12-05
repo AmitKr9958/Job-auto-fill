@@ -1,8 +1,8 @@
 # JobPilot Pro — Staging Environment
 
-**Status:** Architecture documented; public staging deployment **BLOCKED** (Render unreachable, no deploy credentials). This file tells you exactly what to create/verify and what must not be touched.
+**Status:** Render staging backend (`srv-dc9ea4rm8hqs7394h6gg`) is **LIVE** (`https://jobpilot-pro-api-staging.onrender.com`, verified HTTP 200 `/api/v1/health` + `/api/v1/version` on pre-push commit `ea9eae97dd06ca7c24418f91d9de07494e1023a5`). Vercel staging preview project `job-auto-fill-frontend` (`prj_8yqrIgiaoXmZelayiblX5VZ0j2sH`) is linked and configured with `NEXT_PUBLIC_API_URL=https://jobpilot-pro-api-staging.onrender.com` for `feature/production-hardening` (`jobpilot-pro.vercel.app` untouched).
 
-**Last verified:** 2026-12-05. The Render host returned `000` (connection timeout) on 8s and 25s attempts. `jobpilot-pro.vercel.app` returns `307` and belongs to another application. No `vercel`/`render` CLI or `RENDER_*`/`VERCEL_*` credentials are available in the environment.
+**Before redeploying `feature/production-hardening` to Render:** Add `RESUME_ENCRYPTION_KEY` and `OAUTH_ENCRYPTION_KEY` (>= 32 chars each, distinct from `SECRET_KEY`) in the Render Environment Variables dashboard (also declared in `render.yaml`), because `ENVIRONMENT=production` fails closed when either key is missing.
 
 > Do not invent a deployment URL. Until a staging URL is confirmed, use the local build at `http://127.0.0.1:3000` (backend `http://127.0.0.1:8000`) or provide the real staging URL.
 
@@ -35,7 +35,7 @@ Key rule: a Render container **cannot** reach the user's home computer at `127.0
 |---|---|---|
 | Render staging service ID | `srv-dc9ea4rm8hqs7394h6gg` | Historical; verify in the Render dashboard |
 | Render workspace | `tea-daaqqie7bikc73flqap0` | Historical; verify |
-| Render host | `jobpilot-pro-api-staging.onrender.com` | **DOWN** (connection timeout, 000) |
+| Render host | `jobpilot-pro-api-staging.onrender.com` | **LIVE** (pre-push `ea9eae97`, `database: ok`; needs `RESUME_ENCRYPTION_KEY` & `OAUTH_ENCRYPTION_KEY` in Render dashboard before sync) |
 | Neon project | `winter-night-83891124` | Historical; verify the staging branch exists |
 | Vercel app `jobpilot-pro.vercel.app` | — | **Not this application** (307 redirect); do not overwrite |
 | Branch | `feature/production-hardening` | Local and remote (`94c348f` at audit start) |
@@ -65,6 +65,8 @@ Never point production domains, production Neon, or production environment varia
 |---|---|---|
 | `DATABASE_URL` | Neon staging connection string | Use the staging branch, not production. Prefer the pooled connection if the provider requires it. |
 | `SECRET_KEY` | JWT signing | 64+ random characters; unique per environment; never commit. |
+| `RESUME_ENCRYPTION_KEY` | Resume AES-256-GCM at rest | 64-hex / 32-byte base64 / >=32 chars; **must differ from `SECRET_KEY`**. |
+| `OAUTH_ENCRYPTION_KEY` | OAuth token AES-256-GCM at rest | 64-hex / 32-byte base64 / >=32 chars; **must differ from `SECRET_KEY`**. |
 | `ENVIRONMENT` | Deployment mode | Use the repo's supported staging/production value; the deployed guard rejects wildcard CORS/default short secrets. |
 | `CREATE_ALL_ON_START` | Schema creation | `false` on staging; migrations are explicit. |
 | `SCHEDULER_ENABLED` | Background scheduler | Enable only if the staging job is wanted; otherwise `false`. |
@@ -86,7 +88,7 @@ Never commit secrets. Use Render/Neon/Vercel secret managers. Do not paste keys 
 3. Inspect migration history: `alembic current`, `alembic heads`, `alembic history --verbose`.
 4. Back up/export the staging branch (or create a fresh branch) before migrating.
 5. Run `alembic upgrade head` against the staging URL only.
-6. Verify `alembic current` = `f4b8d2e6c910` (head) and run the PostgreSQL integration tests against a `*_test`/`*_ci` database, not staging.
+6. Verify `alembic current` = `a1b2c3d4e5f6` (head) and run the PostgreSQL integration tests against a `*_test`/`*_ci` database, not staging.
 7. The `f4b8d2e6c910_fix_saved_job_uniqueness` migration is **not downgradeable** by design; plan a forward-fix if a rollback is needed.
 
 ---

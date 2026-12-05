@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models, schemas, services
@@ -24,11 +26,16 @@ def create_job(payload: schemas.JobCreate, current: dict = Depends(dependency.re
     return job
 
 
-@router.post("/bulk", response_model=List[schemas.JobRead])
+@router.post("/bulk", response_model=schemas.JobBulkCreateOut)
 def bulk_create(payload: schemas.JobBulkCreate, current: dict = Depends(dependency.require_admin), db: Session = Depends(get_db)):
-    jobs = services.job.create_bulk(db, payload)
+    created, failed = services.job.create_bulk(db, payload)
     db.commit()
-    return jobs
+    return {
+        "created": [schemas.JobRead.model_validate(j) for j in created],
+        "failed": failed,
+        "created_count": len(created),
+        "failed_count": len(failed),
+    }
 
 
 @router.post("/discover", response_model=schemas.JobDiscoverOut)
@@ -54,38 +61,74 @@ async def discover_jobs(
     by_source: dict[str, int] = {}
     attribution: set[str] = set()
     saved: list[models.Job] = []
+    seen_urls: set[str] = set()
+    seen_externs: set[tuple[str, str]] = set()
 
     for source_job in source_jobs:
+        if source_job.url in seen_urls:
+            continue
+        ext_key = (source_job.source, source_job.extern_id) if source_job.extern_id else None
+        if ext_key and ext_key in seen_externs:
+            continue
+        seen_urls.add(source_job.url)
+        if ext_key:
+            seen_externs.add(ext_key)
+
         attribution.add(source_job.source_name or source_job.source)
         by_source[source_job.source] = by_source.get(source_job.source, 0) + 1
-        current_job = services.job.get_by_url(db, source_job.url)
+
+        current_job = db.query(models.Job).filter(models.Job.url == source_job.url).first()
+        if current_job is None and ext_key is not None:
+            current_job = services.job.get_by_source_extern(db, source_job.source, source_job.extern_id)
         if current_job is not None:
+            if getattr(current_job, "is_deleted", False):
+                current_job.is_deleted = False
+                current_job.deleted_at = None
             existing += 1
             saved.append(current_job)
             continue
 
         company_id = None
         if source_job.company_name:
+            cname = source_job.company_name[:255].strip()
             company = (
                 db.query(models.Company)
-                .filter(
-                    models.Company.name.ilike(source_job.company_name),
-                    models.Company.is_deleted != True,  # noqa: E712
-                )
+                .filter(func.lower(models.Company.name) == cname.lower())
                 .first()
             )
             if company is None:
-                company = models.Company(name=source_job.company_name[:255])
-                db.add(company)
-                db.flush()
-            company_id = company.id
+                try:
+                    with db.begin_nested():
+                        company = models.Company(name=cname)
+                        db.add(company)
+                        db.flush()
+                except IntegrityError:
+                    company = (
+                        db.query(models.Company)
+                        .filter(func.lower(models.Company.name) == cname.lower())
+                        .first()
+                    )
+            if company is not None:
+                if getattr(company, "is_deleted", False):
+                    company.is_deleted = False
+                    company.deleted_at = None
+                company_id = company.id
 
-        job = services.job.create(
-            db,
-            schemas.JobCreate(**source_job.as_job_create(), company_id=company_id),
-        )
-        saved.append(job)
-        created += 1
+        try:
+            with db.begin_nested():
+                job = services.job.create(
+                    db,
+                    schemas.JobCreate(**source_job.as_job_create(), company_id=company_id),
+                )
+            saved.append(job)
+            created += 1
+        except IntegrityError:
+            dup = db.query(models.Job).filter(models.Job.url == source_job.url).first()
+            if dup is None and ext_key is not None:
+                dup = services.job.get_by_source_extern(db, source_job.source, source_job.extern_id)
+            if dup is not None:
+                existing += 1
+                saved.append(dup)
 
     db.commit()
     items = [schemas.JobRead.model_validate(job) for job in saved]
@@ -105,8 +148,65 @@ def job_sources(current: dict = Depends(dependency.get_current_user)):
     return {"sources": services.job_sources.supported_sources()}
 
 
+@router.get("/recent/me", response_model=List[schemas.RecentlyViewedJobRead])
+def list_recently_viewed(
+    limit: int = Query(20, ge=1, le=50),
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(models.RecentlyViewedJob)
+        .join(models.Job, models.Job.id == models.RecentlyViewedJob.job_id)
+        .filter(
+            models.RecentlyViewedJob.user_id == current["user"].id,
+            models.Job.is_deleted != True,  # noqa: E712
+        )
+        .order_by(models.RecentlyViewedJob.viewed_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        {"job": schemas.JobRead.model_validate(r.job), "viewed_at": r.viewed_at}
+        for r in rows
+        if r.job is not None
+    ]
+
+
+@router.post("/{job_id}/view")
+def record_job_view(
+    job_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timezone
+
+    job = services.job.get_by_id(db, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    existing = (
+        db.query(models.RecentlyViewedJob)
+        .filter(
+            models.RecentlyViewedJob.user_id == current["user"].id,
+            models.RecentlyViewedJob.job_id == job_id,
+        )
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    if existing is None:
+        db.add(models.RecentlyViewedJob(user_id=current["user"].id, job_id=job_id, viewed_at=now))
+    else:
+        existing.viewed_at = now
+    db.commit()
+    return {"recorded": True, "job_id": job_id}
+
+
 @router.get("", response_model=schemas.JobList)
-def list_jobs(page: int = 1, page_size: int = 50, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
+def list_jobs(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
     items, total = services.job.list_all(db, page, page_size)
     return {"total": total, "page": page, "page_size": page_size, "items": [schemas.JobRead.model_validate(j) for j in items]}
 

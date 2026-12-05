@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from .. import models, schemas, services
+from .. import schemas, services
 from ..core import dependency
-from ..db import session as db_session
+from ..db.session import get_db
 
 router = APIRouter(prefix="", tags=["Interviews"])
-
-
-from ..db.session import get_db
 
 
 @router.get("", response_model=List[schemas.InterviewRecordRead])
@@ -24,4 +21,19 @@ def list_interviews(current: dict = Depends(dependency.get_current_user), db: Se
 
 @router.post("", response_model=schemas.InterviewRecordRead, status_code=status.HTTP_201_CREATED)
 def create_interview(payload: schemas.InterviewRecordCreate, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    return services.interview_create(db, current["user"].id, payload)
+    job = services.job.get_by_id(db, payload.job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if payload.application_id is not None:
+        app_row = services.application_get_by_id(db, current["user"].id, payload.application_id)
+        if app_row is None:
+            raise HTTPException(status_code=404, detail="Application not found")
+        if app_row.job_id != payload.job_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Application does not belong to the specified job_id",
+            )
+    item = services.interview_create(db, current["user"].id, payload)
+    db.commit()
+    db.refresh(item)
+    return item

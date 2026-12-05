@@ -21,11 +21,26 @@ import {
   buttonSecondary,
 } from "@/components/ui";
 import { ApiError, api, apiBaseLabel } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import {
+  type BridgeAIStatus,
+  checkLocalBridgeStatus,
+  generateViaLocalBridge,
+  getCompanionToken,
+  getHostedAIConsent,
+  setCompanionToken,
+  setHostedAIConsent,
+} from "@/lib/extension-bridge";
 
 interface Provider {
   id: string;
   name: string;
   kind: string;
+  default_model?: string;
+  approved_free_models?: string[];
+  quota?: string;
+  rate_limits?: string;
+  context_window?: number;
   free: boolean;
   paid: boolean | null;
   requires_key: boolean;
@@ -33,6 +48,16 @@ interface Provider {
   privacy: string;
   enabled: boolean;
   configured: boolean;
+}
+
+interface AIUsageRow {
+  id: number;
+  usage_type: string;
+  provider: string;
+  model?: string | null;
+  total_tokens: number;
+  latency_seconds?: number | null;
+  created_at: string;
 }
 
 interface Registry {
@@ -64,7 +89,8 @@ interface Status {
   error?: string;
 }
 
-export default function SettingsPage() {
+function SettingsContent() {
+  const auth = useAuth();
   const [registry, setRegistry] = useState<Registry | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,18 +98,46 @@ export default function SettingsPage() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState("");
   const [models, setModels] = useState<string[]>([]);
+  const [bridgeStatus, setBridgeStatus] = useState<BridgeAIStatus | null>(null);
+  const [bridgeBusy, setBridgeBusy] = useState(false);
+  const [bridgeResult, setBridgeResult] = useState("");
+  const [companionTok, setCompanionTok] = useState("");
+  const [hostedConsent, setHostedConsentState] = useState(false);
+  const [usageToday, setUsageToday] = useState<AIUsageRow[]>([]);
+  const [usageTotal, setUsageTotal] = useState<AIUsageRow[]>([]);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    const [registryResult, statusResult, modelsResult] = await Promise.allSettled([
+    setHostedConsentState(getHostedAIConsent());
+    setCompanionTok(getCompanionToken());
+    const [registryResult, statusResult, todayResult, allUsageResult, bridge] = await Promise.allSettled([
       api<Registry>("/api/v1/ai/providers"),
       api<Status>("/api/v1/ai/status"),
-      api<{ models: string[] }>("/api/v1/ai/models"),
+      api<AIUsageRow[]>("/api/v1/ai-usage/usage-today"),
+      api<AIUsageRow[]>("/api/v1/ai-usage"),
+      checkLocalBridgeStatus(),
     ]);
     if (registryResult.status === "fulfilled") setRegistry(registryResult.value);
-    if (statusResult.status === "fulfilled") setStatus(statusResult.value);
-    if (modelsResult.status === "fulfilled") setModels(modelsResult.value.models);
+    if (statusResult.status === "fulfilled") {
+      setStatus(statusResult.value);
+      setModels(statusResult.value.models ?? []);
+      if (statusResult.value.reachable) {
+        try {
+          const modelsPayload = await api<{ models: string[] }>("/api/v1/ai/models");
+          setModels(modelsPayload.models ?? []);
+        } catch {
+          // status.value.models already holds the last known list
+        }
+      }
+    }
+    if (todayResult.status === "fulfilled") setUsageToday(todayResult.value);
+    if (allUsageResult.status === "fulfilled") setUsageTotal(allUsageResult.value);
+    if (bridge.status === "fulfilled") setBridgeStatus(bridge.value);
     const failure = [registryResult, statusResult].find(
       (result) => result.status === "rejected",
     );
@@ -100,6 +154,56 @@ export default function SettingsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function testLocalBridge() {
+    setBridgeBusy(true);
+    setError("");
+    setBridgeResult("");
+    try {
+      setCompanionToken(companionTok);
+      const res = await generateViaLocalBridge(
+        "career_assistant",
+        "Reply briefly.",
+        "Reply with exactly: LOCAL_OLLAMA_OK",
+        180_000,
+      );
+      setBridgeResult(`${res.servedBy?.provider || "local"} / ${res.servedBy?.model || "qwen2.5:3b"}: ${res.content}`);
+      setBridgeStatus(await checkLocalBridgeStatus());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Local bridge test failed.");
+    } finally {
+      setBridgeBusy(false);
+    }
+  }
+
+  async function changePassword(event: React.FormEvent) {
+    event.preventDefault();
+    setPasswordBusy(true);
+    setError("");
+    setPasswordNotice("");
+    try {
+      const rotated = await api<{ access_token: string; token_type: string; user: { id: number; email: string; full_name?: string | null; role: string } }>(
+        "/api/v1/auth/change-password",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            current_password: currentPassword,
+            new_password: newPassword,
+          }),
+        },
+      );
+      if (rotated?.access_token && rotated?.user) {
+        auth.signIn(rotated.access_token, rotated.user);
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setPasswordNotice("Password updated cleanly and session token rotated.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Password update failed.");
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
 
   async function testConnection() {
     setTesting(true);
@@ -121,7 +225,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="AI & settings"
         description="The active provider is server-configured. This page never receives or stores an API key."
@@ -263,6 +367,12 @@ export default function SettingsPage() {
                         {provider.free ? <Badge tone="indigo">free tier</Badge> : null}
                       </div>
                       <p className="mt-1 max-w-xl text-xs text-slate-500">{provider.privacy}</p>
+                      {provider.default_model ? (
+                        <p className="mt-1 text-xs text-slate-600">
+                          Default: <code>{provider.default_model}</code>
+                          {provider.quota ? ` · ${provider.quota}` : ""}
+                        </p>
+                      ) : null}
                     </div>
                     <a
                       href={provider.docs}
@@ -307,6 +417,121 @@ export default function SettingsPage() {
             </Card>
 
             <Card className="p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold">Local Ollama bridge</h2>
+                <Badge tone={bridgeStatus?.available ? "green" : "amber"}>
+                  {bridgeStatus?.available ? `connected (${bridgeStatus.via})` : "offline"}
+                </Badge>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Lets a hosted Vercel frontend reach your local Ollama via the Chrome extension
+                service worker or local companion (<code>127.0.0.1:11435</code>) without exposing port 11434.
+              </p>
+              {bridgeStatus?.ollamaModels?.length ? (
+                <p className="mt-2 text-xs text-slate-600">
+                  Local models: {bridgeStatus.ollamaModels.join(", ")}
+                </p>
+              ) : null}
+              <label className="mt-3 block">
+                <span className="mb-1 block text-xs font-medium text-slate-600">
+                  Local companion token (optional, stored in sessionStorage only)
+                </span>
+                <input
+                  type="password"
+                  value={companionTok}
+                  onChange={(e) => setCompanionTok(e.target.value)}
+                  placeholder="From ~/.jobpilot-companion-token"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => void testLocalBridge()}
+                disabled={bridgeBusy}
+                className={`${buttonSecondary} mt-3`}
+              >
+                {bridgeBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                {bridgeBusy ? "Testing local bridge…" : "Test local bridge"}
+              </button>
+              {bridgeResult ? (
+                <p className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800">
+                  {bridgeResult}
+                </p>
+              ) : null}
+            </Card>
+
+            <Card className="p-5">
+              <h2 className="font-semibold">Privacy &amp; usage controls</h2>
+              <label className="mt-3 flex items-start gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={hostedConsent}
+                  onChange={(e) => {
+                    setHostedConsentState(e.target.checked);
+                    setHostedAIConsent(e.target.checked);
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                />
+                <span>
+                  Allow sending resume/job prompts to an explicitly configured hosted free AI provider
+                  when local Ollama is offline (off by default).
+                </span>
+              </label>
+              <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-lg bg-slate-50 p-2">
+                  <dt className="text-[11px] text-slate-500">Today</dt>
+                  <dd className="text-sm font-semibold">{usageToday.length}</dd>
+                </div>
+                <div className="rounded-lg bg-slate-50 p-2">
+                  <dt className="text-[11px] text-slate-500">Total calls</dt>
+                  <dd className="text-sm font-semibold">{usageTotal.length}</dd>
+                </div>
+                <div className="rounded-lg bg-slate-50 p-2">
+                  <dt className="text-[11px] text-slate-500">Total tokens</dt>
+                  <dd className="text-sm font-semibold">
+                    {usageTotal.reduce((acc, r) => acc + (r.total_tokens || 0), 0)}
+                  </dd>
+                </div>
+              </dl>
+              {usageToday.length >= 40 ? (
+                <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-800">
+                  High daily usage ({usageToday.length} calls today). Free hosted providers enforce daily limits.
+                </p>
+              ) : null}
+            </Card>
+
+            <Card className="p-5">
+              <h2 className="font-semibold">Account security — Change password</h2>
+              <form onSubmit={changePassword} className="mt-3 space-y-2">
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Current password"
+                  aria-label="Current password"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password (min 8 chars, mixed case & digit)"
+                  aria-label="New password"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <button type="submit" disabled={passwordBusy} className={buttonPrimary}>
+                  {passwordBusy ? "Updating…" : "Update password"}
+                </button>
+                {passwordNotice ? (
+                  <p className="rounded bg-emerald-50 p-2 text-xs text-emerald-800">{passwordNotice}</p>
+                ) : null}
+              </form>
+            </Card>
+
+            <Card className="p-5">
               <h2 className="font-semibold">Backend connection</h2>
               <p className="mt-2 break-all rounded-lg bg-slate-50 p-3 font-mono text-xs text-slate-700">
                 {apiBaseLabel()}
@@ -344,6 +569,14 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <AppShell>
+      <SettingsContent />
     </AppShell>
   );
 }

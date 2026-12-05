@@ -28,7 +28,7 @@ import {
   inputClass,
 } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
-import { generateViaLocalBridge } from "@/lib/extension-bridge";
+import { generateViaLocalBridge, getHostedAIConsent } from "@/lib/extension-bridge";
 
 interface Job {
   id: number;
@@ -79,7 +79,7 @@ function salary(job: Job) {
   return job.salary_range || "Not provided";
 }
 
-export default function JobsPage() {
+function JobsContent() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState("");
@@ -98,26 +98,35 @@ export default function JobsPage() {
   const [savedOnly, setSavedOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [totalJobs, setTotalJobs] = useState(0);
-  const [copilotTab, setCopilotTab] = useState<"cover" | "screening" | "interview">("cover");
+  const [copilotTab, setCopilotTab] = useState<"cover" | "screening" | "interview" | "assistant">("cover");
   const [screeningQs, setScreeningQs] = useState(
     "Why are you interested in this role?\nDescribe a relevant project and your impact.",
   );
   const [screeningAnswers, setScreeningAnswers] = useState<string[]>([]);
   const [copilotText, setCopilotText] = useState("");
   const [copilotBusy, setCopilotBusy] = useState(false);
+  const [seniorityFilter, setSeniorityFilter] = useState("");
+  const [savedSearches, setSavedSearches] = useState<{ id: number; name: string; query: string; filters_json?: string | null }[]>([]);
+  const [recentJobs, setRecentJobs] = useState<Job[]>([]);
+  const [assistantPrompt, setAssistantPrompt] = useState("What skills should I emphasize for this role?");
+  const [assistantOutput, setAssistantOutput] = useState("");
 
   const loadRegistry = useCallback(async (targetPage = 1) => {
     setLoading(true);
     setError("");
     try {
-      const [jobsResult, savedResult] = await Promise.all([
+      const [jobsResult, savedResult, searchesResult, recentResult] = await Promise.all([
         api<{ items: Job[]; total: number }>(`/api/v1/jobs?page=${targetPage}&page_size=25`),
         api<{ items: { job_id: number }[] }>("/api/v1/saved-jobs"),
+        api<{ id: number; name: string; query: string; filters_json?: string | null }[]>("/api/v1/search-history/saved").catch(() => []),
+        api<{ job: Job; viewed_at: string }[]>("/api/v1/jobs/recent/me?limit=5").catch(() => []),
       ]);
       setJobs(jobsResult.items);
       setTotalJobs(jobsResult.total);
       setPage(targetPage);
       setSavedIds(new Set(savedResult.items.map((item) => item.job_id)));
+      setSavedSearches(Array.isArray(searchesResult) ? searchesResult : []);
+      setRecentJobs(Array.isArray(recentResult) ? recentResult.map((r) => r.job).filter(Boolean) : []);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Could not load the job registry.");
     } finally {
@@ -186,17 +195,55 @@ export default function JobsPage() {
     }
   }
 
+  async function saveCurrentSearch() {
+    const label = keywords.trim() || location.trim() || "Saved Job Search";
+    setError("");
+    try {
+      await api("/api/v1/search-history/saved", {
+        method: "POST",
+        body: JSON.stringify({
+          name: label.slice(0, 80),
+          query: keywords.trim(),
+          filters_json: JSON.stringify({
+            keywords: keywords.trim(),
+            location: location.trim(),
+            remote_only: remoteOnly,
+            employment_type: employmentType.trim(),
+          }),
+          is_alert_enabled: false,
+        }),
+      });
+      const res = await api<{ id: number; name: string; query: string; filters_json?: string | null }[]>("/api/v1/search-history/saved");
+      setSavedSearches(Array.isArray(res) ? res : []);
+      setNotice(`Saved search "${label}".`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not save search.");
+    }
+  }
+
+  async function deleteSavedSearch(id: number) {
+    try {
+      await api(`/api/v1/search-history/saved/${id}`, { method: "DELETE" });
+      setSavedSearches((curr) => curr.filter((s) => s.id !== id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not delete saved search.");
+    }
+  }
+
   async function runMatch(job: Job) {
     setSelected(job);
     setMatch(null);
     setCoverLetter("");
+    setAssistantOutput("");
     setWorking(`match-${job.id}`);
     setError("");
     try {
-      const result = await api<MatchResult>(`/api/v1/jobs/${job.id}/match`, {
-        method: "GET",
-      });
+      const [result] = await Promise.all([
+        api<MatchResult>(`/api/v1/jobs/${job.id}/match`, { method: "GET" }),
+        api(`/api/v1/jobs/${job.id}/view`, { method: "POST" }).catch(() => null),
+      ]);
       setMatch(result);
+      setRecentJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)].slice(0, 5));
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Match calculation failed.");
     } finally {
@@ -351,9 +398,74 @@ export default function JobsPage() {
     }
   }
 
+  async function runAssistantAction(job: Job, mode: "analyze" | "skills_gap" | "ask") {
+    setCopilotBusy(true);
+    setError("");
+    setAssistantOutput("");
+    const hostedConsent = getHostedAIConsent();
+    try {
+      if (mode === "analyze") {
+        const res = await api<Record<string, unknown>>(
+          "/api/v1/ai/analyze-job",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              job_id: job.id,
+              job_title: job.title,
+              job_description: job.job_description || job.title,
+              hosted_consent: hostedConsent,
+            }),
+          },
+          320_000,
+        );
+        setAssistantOutput(JSON.stringify(res, null, 2));
+      } else if (mode === "skills_gap") {
+        const res = await api<Record<string, unknown>>(
+          "/api/v1/ai/skills-gap",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              job_id: job.id,
+              job_title: job.title,
+              job_description: job.job_description || job.title,
+              hosted_consent: hostedConsent,
+            }),
+          },
+          320_000,
+        );
+        setAssistantOutput(JSON.stringify(res, null, 2));
+      } else {
+        const res = await api<{ reply?: string; content?: string; answer?: string }>(
+          "/api/v1/ai/career-assistant",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              message: assistantPrompt,
+              job_id: job.id,
+              hosted_consent: hostedConsent,
+            }),
+          },
+          320_000,
+        );
+        setAssistantOutput(res.reply || res.content || res.answer || JSON.stringify(res, null, 2));
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "AI Assistant request failed.");
+    } finally {
+      setCopilotBusy(false);
+    }
+  }
+
   const visibleJobs = useMemo(
-    () => (savedOnly ? jobs.filter((j) => savedIds.has(j.id)) : jobs),
-    [jobs, savedIds, savedOnly],
+    () =>
+      jobs.filter((j) => {
+        if (savedOnly && !savedIds.has(j.id)) return false;
+        if (seniorityFilter && !(j.seniority || "").toLowerCase().includes(seniorityFilter.toLowerCase())) {
+          return false;
+        }
+        return true;
+      }),
+    [jobs, savedIds, savedOnly, seniorityFilter],
   );
 
   const selectedDescription = useMemo(
@@ -369,7 +481,7 @@ export default function JobsPage() {
   );
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Find jobs"
         description="Search public sources or your local registry. Records keep their original source link and never invent salary data."
@@ -483,7 +595,61 @@ export default function JobsPage() {
             <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
             {savedOnly ? `Saved only (${visibleJobs.length})` : `Saved (${savedIds.size})`}
           </button>
+          <button type="button" onClick={() => void saveCurrentSearch()} className={buttonSecondary}>
+            <Bookmark className="h-4 w-4" aria-hidden="true" />
+            Save search
+          </button>
+          <select
+            aria-label="Seniority filter"
+            value={seniorityFilter}
+            onChange={(e) => setSeniorityFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
+          >
+            <option value="">All seniority</option>
+            <option value="Junior">Junior</option>
+            <option value="Mid">Mid</option>
+            <option value="Senior">Senior</option>
+            <option value="Lead">Lead / Staff</option>
+          </select>
         </div>
+        {(savedSearches.length > 0 || recentJobs.length > 0) ? (
+          <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3 text-xs">
+            {savedSearches.map((s) => (
+              <span key={s.id} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-indigo-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      const f = JSON.parse(s.filters_json || "{}") as Record<string, unknown>;
+                      setKeywords(String(f.keywords ?? s.query ?? ""));
+                      setLocation(String(f.location ?? ""));
+                      setRemoteOnly(Boolean(f.remote_only));
+                      setEmploymentType(String(f.employment_type ?? ""));
+                    } catch {
+                      setKeywords(s.query || "");
+                    }
+                  }}
+                  className="hover:underline"
+                >
+                  {s.name}
+                </button>
+                <button type="button" aria-label={`Delete saved search ${s.name}`} onClick={() => void deleteSavedSearch(s.id)} className="text-indigo-500 hover:text-indigo-900">
+                  ×
+                </button>
+              </span>
+            ))}
+            {recentJobs.length > 0 ? (
+              <span className="inline-flex items-center gap-1.5 text-slate-500">
+                Recent:
+                {recentJobs.slice(0, 3).map((rj) => (
+                  <button key={rj.id} type="button" onClick={() => void runMatch(rj)} className="rounded bg-slate-100 px-2 py-0.5 text-slate-700 hover:bg-slate-200">
+                    {rj.title}
+                  </button>
+                ))}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </Card>
 
       {loading ? (
@@ -687,8 +853,8 @@ export default function JobsPage() {
                     <Bot className="h-4 w-4 text-indigo-600" aria-hidden="true" />
                     <h2 className="font-semibold">AI Copilot</h2>
                   </div>
-                  <div className="flex gap-1 text-xs">
-                    {(["cover", "screening", "interview"] as const).map((tab) => (
+                  <div className="flex flex-wrap gap-1 text-xs">
+                    {(["cover", "screening", "interview", "assistant"] as const).map((tab) => (
                       <button
                         key={tab}
                         type="button"
@@ -697,7 +863,13 @@ export default function JobsPage() {
                           copilotTab === tab ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-700"
                         }`}
                       >
-                        {tab === "cover" ? "Cover letter" : tab === "screening" ? "Screening" : "Prep & Outreach"}
+                        {tab === "cover"
+                          ? "Cover letter"
+                          : tab === "screening"
+                            ? "Screening"
+                            : tab === "interview"
+                              ? "Prep & Outreach"
+                              : "Orion Assistant"}
                       </button>
                     ))}
                   </div>
@@ -730,8 +902,8 @@ export default function JobsPage() {
                     {coverLetter ? (
                       <div>
                         <textarea
-                          readOnly
                           value={coverLetter}
+                          onChange={(e) => setCoverLetter(e.target.value)}
                           rows={10}
                           className={`${inputClass} jp-scrollbar font-mono text-xs`}
                           aria-label="Generated cover letter"
@@ -775,7 +947,7 @@ export default function JobsPage() {
                       </ul>
                     ) : null}
                   </div>
-                ) : (
+                ) : copilotTab === "interview" ? (
                   <div className="mt-3 space-y-2">
                     <div className="grid gap-2 sm:grid-cols-2">
                       <button
@@ -805,12 +977,65 @@ export default function JobsPage() {
                       />
                     ) : null}
                   </div>
+                ) : (
+                  <div className="mt-3 space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => void runAssistantAction(selected, "analyze")}
+                        disabled={copilotBusy}
+                        className={buttonSecondary}
+                      >
+                        Analyze JD
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void runAssistantAction(selected, "skills_gap")}
+                        disabled={copilotBusy}
+                        className={buttonSecondary}
+                      >
+                        Skills Gap
+                      </button>
+                    </div>
+                    <input
+                      value={assistantPrompt}
+                      onChange={(e) => setAssistantPrompt(e.target.value)}
+                      className={inputClass}
+                      aria-label="Ask career assistant"
+                      placeholder="Ask Orion Career Assistant about this role…"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void runAssistantAction(selected, "ask")}
+                      disabled={copilotBusy || !assistantPrompt.trim()}
+                      className={`${buttonPrimary} w-full`}
+                    >
+                      {copilotBusy ? "Thinking…" : "Ask Career Assistant"}
+                    </button>
+                    {assistantOutput ? (
+                      <textarea
+                        readOnly
+                        rows={8}
+                        value={assistantOutput}
+                        className={`${inputClass} jp-scrollbar font-mono text-xs`}
+                        aria-label="Assistant output"
+                      />
+                    ) : null}
+                  </div>
                 )}
               </Card>
             ) : null}
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+export default function JobsPage() {
+  return (
+    <AppShell>
+      <JobsContent />
     </AppShell>
   );
 }

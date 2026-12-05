@@ -33,6 +33,10 @@ export default function SignupPage() {
       setError("Use at least 8 characters.");
       return;
     }
+    if (new TextEncoder().encode(password).length > 72) {
+      setError("Password must be 72 UTF-8 bytes or fewer.");
+      return;
+    }
     setBusy(true);
     try {
       const session = await registerRequest(email.trim(), password, fullName.trim());

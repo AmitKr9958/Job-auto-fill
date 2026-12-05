@@ -80,7 +80,7 @@ const RULES: Rule[] = [
   { type: "describeExperience", pattern: /\b(describe\s*your\s*experience|tell\s*us\s*about\s*your\s*experience|summarize\s*your\s*experience)\b/i },
   { type: "technologyExperience", pattern: /\b(experience\s*with\s*(power\s*bi|sql|azure|fabric|dax|python)|technology\s*experience|tool\s*experience)\b/i },
   { type: "leadership", pattern: /\b(leadership|led\s*a\s*team|team\s*lead|mentor(ed|ing)?)\b/i },
-  { type: "workAuthorization", pattern: /\b(work\s*authori[sz]ation|authorized\s*to\s*work|work\s*permit|visa\s*status|right\s*to\s*work)\b/i },
+  { type: "workAuthorization", pattern: /\b(work[.\s_-]*authori[sz]ation|authorized[.\s_-]*to[.\s_-]*work|work[.\s_-]*permit|visa[.\s_-]*status|right[.\s_-]*to[.\s_-]*work)\b/i },
   { type: "relocation", pattern: /\b(relocat(e|ion)|willing\s*to\s*move|open\s*to\s*relocation)\b/i },
 ];
 
@@ -121,12 +121,13 @@ export function classifyField(signals: FieldSignals): Classification {
   }
   const [semantic, score] = ranked[0] as [SemanticType, number];
   const total = ranked.reduce((s, r) => s + r[1], 0);
+  const sensitive = signals.type === "password" || isSensitiveField(signals) || semantic === "workAuthorization";
   return {
     semantic,
     category: CATEGORY[semantic],
     confidence: Math.min(1, Math.round((score / total) * 100) / 100 + (score >= 6 ? 0.1 : 0)),
     source: sources[semantic] || "unknown",
-    needsApproval: score < 8,
+    needsApproval: sensitive || score < 8,
   };
 }
 
@@ -185,8 +186,23 @@ export function validateValue(semantic: SemanticType, value: any): boolean {
   return true;
 }
 
-/** True for fields that must never be filled without explicit user action. */
-export function isSensitiveField(signals: FieldSignals): boolean {
-  const haystack = [signals.type, signals.name, signals.id, signals.label, signals.ariaLabel, signals.placeholder].join(" ").toLowerCase();
-  return /password|otp|one.time|verification.code|cvv|cvc|card.number|iban|ssn|social.security|passport|aadhaar|date.of.birth|birthdate|gender|ethnicity|race|religion|disability|veteran/.test(haystack);
+/** True for fields that must never be filled without explicit user review and action. */
+export function isSensitiveField(signals: string | FieldSignals): boolean {
+  const haystack =
+    typeof signals === "string"
+      ? signals.toLowerCase()
+      : [
+          signals.type,
+          signals.name,
+          signals.id,
+          signals.label,
+          signals.ariaLabel,
+          signals.placeholder,
+          signals.nearbyText,
+        ]
+          .join(" ")
+          .toLowerCase();
+  return /password|otp|one[.\s_-]*time|verification[.\s_-]*code|security[.\s_-]*question|maiden[.\s_-]*name|cvv|cvc|card[.\s_-]*number|bank[.\s_-]*account|routing[.\s_-]*number|iban|ssn|social[.\s_-]*security|passport|aadhaar|pan[.\s_-]*number|national[.\s_-]*id|tax[.\s_-]*id|driver.?s?[.\s_-]*license|health|medical|date[.\s_-]*of[.\s_-]*birth|birthdate|gender|ethnicity|race|religion|disability|veteran|equal[.\s_-]*opportunity|eeo|sexual[.\s_-]*orientation|work[.\s_-]*authori[sz]ation|workauthori[sz]ation|authorized[.\s_-]*to[.\s_-]*work|visa[.\s_-]*status|sponsorship|right[.\s_-]*to[.\s_-]*work|citizenship|veteranstatus|disabilitystatus/.test(
+    haystack
+  );
 }

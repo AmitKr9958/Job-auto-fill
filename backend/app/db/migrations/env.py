@@ -13,13 +13,12 @@ if str(BASE_DIR) not in sys.path:
 try:
     from backend.app.config import settings  # noqa: E402
     from backend.app.db.base import Base  # noqa: E402
+    from backend.app import models as _models  # noqa: F401, E402
 except ModuleNotFoundError:
     # The production Docker image copies backend/app to /app/app.
     from app.config import settings  # type: ignore[no-redef]  # noqa: E402
     from app.db.base import Base  # type: ignore[no-redef]  # noqa: E402
-from alembic import context  # noqa: E402
-
-# Alembic context (used by run_migrations_online / offline)
+    from app import models as _models  # type: ignore[no-redef]  # noqa: F401, E402
 from alembic import context  # noqa: E402
 
 target_metadata = Base.metadata
@@ -27,14 +26,21 @@ target_metadata = Base.metadata
 # Use the same engine/session strategy as the app's sync fallback path.
 _settings = settings
 
+
 def get_url() -> str:
     url = settings.DATABASE_URL
-    # Alembic runs in a synchronous context; drop the async driver suffix
-    # (sqlite+aiosqlite -> sqlite:///, postgresql+psycopg2 -> postgresql://...).
-    for suffix in ("+aiosqlite", "+asyncpg", "+psycopg2"):
-        if url.endswith(suffix):
-            return url[: -len(suffix)]
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg2://" + url[len("postgres://"):]
+    # Alembic runs in a synchronous context; strip async driver suffixes from
+    # the URL scheme (e.g. sqlite+aiosqlite:// -> sqlite://, postgresql+asyncpg:// -> postgresql://).
+    if "://" in url:
+        scheme, rest = url.split("://", 1)
+        if "+" in scheme:
+            base_scheme, driver = scheme.split("+", 1)
+            if driver in {"aiosqlite", "asyncpg"}:
+                return f"{base_scheme}://{rest}"
     return url
+
 
 def run_migrations_offline() -> None:
     """Offline mode: emit SQL, no DB connection."""
@@ -48,21 +54,24 @@ def run_migrations_offline() -> None:
     with context.begin_transaction():
         context.run_migrations()
 
+
 def run_migrations_online() -> None:
-    """Online mode: connect + emit migrations against PostgreSQL."""
+    """Online mode: connect + emit migrations against PostgreSQL or SQLite."""
     from sqlalchemy import create_engine
-    from sqlalchemy.orm import sessionmaker
 
     engine = create_engine(get_url(), pool_pre_ping=True)
     connection = engine.connect()
-    context.configure(
-        connection=connection,
-        target_metadata=target_metadata,
-    )
-    with context.begin_transaction():
-        context.run_migrations()
-    connection.close()
-    engine.dispose()
+    try:
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=connection.dialect.name == "sqlite",
+        )
+        with context.begin_transaction():
+            context.run_migrations()
+    finally:
+        connection.close()
+        engine.dispose()
 
 if context.is_offline_mode():
     run_migrations_offline()

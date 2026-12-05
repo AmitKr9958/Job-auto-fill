@@ -92,20 +92,26 @@ def run_task(payload: TaskRequest, db: Session = Depends(get_db)) -> Dict[str, A
     user_ids = [row[0] for row in db.query(models.User.id).all()]
     affected = 0
     processed = 0
-    for uid in user_ids:
+    if task == TASK_CLEANUP_EXPIRED:
         try:
-            if task == TASK_REFRESH_SAVED:
-                affected += system_services.saved_job_refresh(db, uid)
-            elif task == TASK_CLEANUP_EXPIRED:
-                affected += system_services.job_cleanup_expired(db, uid)
-            elif task == TASK_SCORE_BOOST:
-                affected += system_services.job_score_boost(db, uid)
-            elif task == TASK_SEND_ALERTS:
-                affected += system_services.job_alert_digest(db, uid)
-            processed += 1
-        except Exception:  # one bad user must not abort the whole run
-            logger.exception("Scheduler task %s failed for user_id=%s", task, uid)
+            affected = system_services.job_cleanup_expired(db)
+            processed = len(user_ids)
+        except Exception:
+            logger.exception("Scheduler task %s failed", task)
             db.rollback()
+    else:
+        for uid in user_ids:
+            try:
+                if task == TASK_REFRESH_SAVED:
+                    affected += system_services.saved_job_refresh(db, uid)
+                elif task == TASK_SCORE_BOOST:
+                    affected += system_services.job_score_boost(db, uid)
+                elif task == TASK_SEND_ALERTS:
+                    affected += system_services.job_alert_digest(db, uid)
+                processed += 1
+            except Exception:  # one bad user must not abort the whole run
+                logger.exception("Scheduler task %s failed for user_id=%s", task, uid)
+                db.rollback()
 
     logger.info("Scheduler task %s: users=%d affected=%d", task, processed, affected)
     return {"task_type": task, "users_processed": processed, "affected": affected}

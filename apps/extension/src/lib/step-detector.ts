@@ -157,6 +157,7 @@ function findStepFields(root: ParentNode): UniversalField[] {
       needsApproval: false,
       sensitive: false,
       framePath: "main",
+      currentValue: ((el as HTMLInputElement).value ?? "").trim(),
     };
   });
 }

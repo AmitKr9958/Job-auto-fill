@@ -55,6 +55,11 @@ if _IS_DEPLOYED_ENV and (
         "Default or short SECRET_KEY is forbidden outside dev/test; configure a 32+ char secret"
     )
 
+if _IS_DEPLOYED_ENV:
+    from .core.encryption import validate_encryption_configuration
+
+    validate_encryption_configuration()
+
 
 from sqlalchemy import text
 from sqlalchemy import inspect as sqlalchemy_inspect
@@ -85,7 +90,16 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("Background scheduler disabled (SCHEDULER_ENABLED=false).")
 
-    yield
+    try:
+        yield
+    finally:
+        if settings.SCHEDULER_ENABLED:
+            try:
+                from .services.scheduler import shutdown_scheduler
+
+                shutdown_scheduler()
+            except Exception:
+                logger.exception("Background scheduler shutdown error.")
 
 
 app = FastAPI(
@@ -126,6 +140,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
+    expose_headers=["Content-Disposition"],
 )
 
 # Routers
@@ -161,10 +176,7 @@ async def policy_handler(request, exc):
 async def root():
     return {
         "service": settings.PROJECT_NAME,
-        "version": settings.VERSION,
-        "environment": settings.ENVIRONMENT,
-        "docs": "/docs",
-        "openapi": "/openapi.json",
+        "status": "ok",
     }
 
 
@@ -180,8 +192,6 @@ async def version():
     return {
         "service": settings.PROJECT_NAME,
         "version": settings.VERSION,
-        "environment": settings.ENVIRONMENT,
         "commit": commit[:40],
-        "render_service_id": os.environ.get("RENDER_SERVICE_ID", ""),
         "uptime_seconds": int(time.monotonic() - STARTED_AT),
     }

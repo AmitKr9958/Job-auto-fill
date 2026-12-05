@@ -1,10 +1,13 @@
 """Integrations router.
 
-Credential values are write-only.  No route serializes an access token, refresh
-token or credentials blob back to the browser.
+Credential values are write-only and encrypted at rest with AES-256-GCM.
+No route serializes an access token, refresh token or credentials blob back
+to the browser.
 """
 
 from __future__ import annotations
+
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -14,6 +17,14 @@ from ..core import dependency
 from ..db.session import get_db
 
 router = APIRouter(prefix="", tags=["Integrations"])
+
+
+@router.get("", response_model=List[schemas.UserIntegrationPublic])
+def list_integrations(
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.integration_list_by_user(db, current["user"].id)
 
 
 @router.get(
@@ -55,3 +66,16 @@ def upsert_integration(
     db.commit()
     db.refresh(integration)
     return integration
+
+
+@router.delete("/{platform}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_integration(
+    platform: str,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    revoked = services.integration_revoke(db, current["user"].id, platform)
+    if not revoked:
+        raise HTTPException(status_code=404, detail="Integration not found")
+    db.commit()
+    return None

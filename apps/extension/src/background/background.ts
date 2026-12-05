@@ -10,8 +10,8 @@
  */
 
 import { generateAIAnswer } from "../lib/ai-client";
-import { storeJob, storeApplication, getJobById } from "../lib/storage";
-import { mapProfileToFields, FormField, FieldMapping } from "../lib/form-fields";
+import { storeJob, storeApplication, getJobById, exportLocalUserData, clearStorage } from "../lib/storage";
+import { FormField, FieldMapping } from "../lib/form-fields";
 import { sendMessageToContent } from "../lib/messaging";
 import {
   PROVIDERS, discoverModels, getProvider, friendlyError, classifyAIError,
@@ -35,6 +35,20 @@ console.log("[JobPilot Pro] Background service worker loaded");
 
 // Load user-defined AI providers before any generation request is routed.
 hydrateCustomProviders().catch(() => {});
+
+function isExtensionUiSender(sender: chrome.runtime.MessageSender): boolean {
+  return sender?.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`) === true;
+}
+
+function assertSafeBackendUrl(rawUrl: string): string {
+  const cleaned = String(rawUrl || "").trim().replace(/\/+$/, "");
+  const parsed = new URL(cleaned);
+  const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
+    throw new Error("Backend URL must use HTTPS (plain HTTP is allowed only for localhost).");
+  }
+  return cleaned;
+}
 
 // ─── Message Handler ───
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -135,20 +149,52 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       handleAuthorizeSubmit(message, sender, sendResponse);
       return true;
 
+    case "JOBPILOT_DATA_EXPORT":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: data export requires extension UI origin." });
+        return true;
+      }
+      exportLocalUserData()
+        .then((data) => sendResponse({ type: "DATA_EXPORTED", success: true, data }))
+        .catch((error) => sendResponse({ type: "ERROR", success: false, error: String(error) }));
+      return true;
+
+    case "JOBPILOT_DATA_DELETE":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: data delete requires extension UI origin." });
+        return true;
+      }
+      clearStorage()
+        .then(() => sendResponse({ type: "DATA_DELETED", success: true }))
+        .catch((error) => sendResponse({ type: "ERROR", success: false, error: String(error) }));
+      return true;
+
     // ── AI Model Manager ──────────────────────────────────────────────────
     case "AI_GET_STATE":
       handleAIGetState(message, sendResponse);
       return true;
 
     case "AI_SAVE_CONFIG":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: AI config changes require extension UI origin." });
+        return true;
+      }
       handleAISaveConfig(message, sendResponse);
       return true;
 
     case "AI_SET_CREDENTIAL":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: credential writes require extension UI origin." });
+        return true;
+      }
       handleAISetCredential(message, sendResponse);
       return true;
 
     case "AI_DELETE_CREDENTIAL":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: credential deletes require extension UI origin." });
+        return true;
+      }
       handleAIDeleteCredential(message, sendResponse);
       return true;
 
@@ -171,6 +217,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "JOBPILOT_SYNC_WITH_BACKEND":
           handleSyncWithBackend(message, sendResponse);
           return true; // Async response
+
+    case "JOBPILOT_BRIDGE_PING":
+      sendResponse({ success: true, data: { extensionId: chrome.runtime.id, version: chrome.runtime.getManifest().version } });
+      return true;
+
+    case "JOBPILOT_BRIDGE_AI_STATUS":
+      handleBridgeAIStatus(sendResponse);
+      return true;
+
+    case "JOBPILOT_BRIDGE_AI_CHAT":
+      handleBridgeAIChat(message, sendResponse);
+      return true;
 
         // ── Resume Intelligence ────────────────────────────────────────────────
         case "RESUME_PARSE":
@@ -418,17 +476,53 @@ async function forwardToContent(message: any, sendResponse: (response: any) => v
 
 async function handleAutoFillRequest(message: any, sendResponse: (response: any) => void) {
   try {
-    const fieldsResponse = await sendMessageToContent({ type: "JOBPILOT_DETECT_FIELDS" });
-    const fields: FormField[] = fieldsResponse?.data || [];
-    const profile = await getProfile();
-    const mappings: FieldMapping[] = mapProfileToFields(profile, fields);
-    const result = await sendMessageToContent({ type: "JOBPILOT_AUTOFILL", mappings });
+    const scanResponse = await sendMessageToContent({ type: "JOBPILOT_SCAN_FIELDS" });
+    const fields: any[] = scanResponse?.data?.fields || scanResponse?.data || [];
+    const profile = message.profile || (await getProfile()) || {};
+    const allowSensitive = message.allowSensitive === true;
+    const allowSensitiveFields: string[] = Array.isArray(message.allowSensitiveFields)
+      ? message.allowSensitiveFields
+      : [];
+
+    const mappings: any[] = [];
+    for (const field of fields) {
+      const found = valueForProfile(profile, field.semantic);
+      if (!found) continue;
+      const value = Array.isArray(found.value)
+        ? found.value.join(", ")
+        : typeof found.value === "object"
+          ? JSON.stringify(found.value)
+          : String(found.value);
+      if (!validateValue(field.semantic, value)) continue;
+      const isApproved =
+        !field.needsApproval ||
+        allowSensitive ||
+        allowSensitiveFields.includes(field.id);
+      mappings.push({
+        fieldId: field.id,
+        semantic: field.semantic,
+        value,
+        approved: isApproved,
+      });
+    }
+
+    const result = await sendMessageToContent({
+      type: "JOBPILOT_UNIVERSAL_AUTOFILL",
+      mappings,
+      overwrite: message.overwrite === true,
+      allowSensitive,
+      allowSensitiveFields,
+    });
     sendResponse({
       type: "AUTOFILL_COMPLETE",
       success: result?.success === true,
-      filledFields: result?.filledFields || 0,
-      totalFields: result?.totalFields || mappings.length,
+      filledFields: result?.filled || 0,
+      verified: result?.verified || 0,
+      needsReview: result?.needsReview || 0,
+      failed: result?.failed || 0,
+      totalFields: result?.total || mappings.length,
       skipped: result?.skipped || [],
+      details: result?.details || [],
     });
   } catch (error) {
     sendResponse({
@@ -611,9 +705,9 @@ async function handleAIDiscoverModels(message: any, sendResponse: (response: any
       const pc = config.providers?.[providerId] || {};
       let result: any;
       if (providerId === "ollama") {
-        // Read backend URL from the unified chrome.storage.sync key (same as popup, AI settings, options)
-        const gateway: any = await new Promise((resolve) => chrome.storage.sync.get("backendUrl", resolve));
-        const backendUrl = String((gateway as any)?.backendUrl || "http://localhost:8000").replace(/\/+$/, "");
+        // Read backend URL from chrome.storage.local (unified configuration key)
+        const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["backendUrl", "ai_backend_url"], resolve));
+        const backendUrl = String(gateway?.ai_backend_url || gateway?.backendUrl || "http://localhost:8000").replace(/\/+$/, "");
         const sessionToken = await getCredential("backend_session");
       if (!sessionToken) throw new Error("Connect your backend session in AI Settings before discovering Ollama models.");
       const response = await fetch(`${backendUrl}/api/v1/ai/models`, {
@@ -853,26 +947,95 @@ async function handleStoreApplication(
   }
 }
 
+async function handleBridgeAIStatus(sendResponse: (response: any) => void) {
+  try {
+    const config = await getAIConfig();
+    const activeId = config.activeProvider || "ollama";
+    const pc = config.providers?.[activeId];
+    let ollamaReachable = false;
+    let ollamaModels: string[] = [];
+    try {
+      const r = await fetch("http://127.0.0.1:11434/api/tags", { method: "GET" });
+      if (r.ok) {
+        const body = await r.json();
+        ollamaModels = (body?.models || []).map((m: any) => m.name || m.model).filter(Boolean);
+        ollamaReachable = true;
+      }
+    } catch {
+      ollamaReachable = false;
+    }
+    sendResponse({
+      success: true,
+      data: {
+        activeProvider: activeId,
+        selectedModel: pc?.selectedModel || "qwen2.5:3b",
+        allowPaid: !!config.allowPaid,
+        ollamaReachable,
+        ollamaModels,
+      },
+    });
+  } catch (err: any) {
+    sendResponse({ success: false, error: err?.message || "Bridge status check failed" });
+  }
+}
+
+async function handleBridgeAIChat(message: any, sendResponse: (response: any) => void) {
+  try {
+    const payload = message?.payload || {};
+    const task: Task = (TASKS as readonly string[]).includes(String(payload.task || ""))
+      ? (payload.task as Task)
+      : "career_assistant";
+    const system = String(payload.system || "You are JobPilot Pro's local career assistant. Be factual and concise.").slice(0, 8000);
+    const user = String(payload.user || "").slice(0, 20000);
+    if (!user.trim()) {
+      sendResponse({ success: false, error: "Prompt is required." });
+      return;
+    }
+    const result = await generateWithRouter(task, system, user);
+    sendResponse({
+      success: result.success,
+      data: result.success
+        ? {
+            content: result.content,
+            servedBy: result.servedBy,
+            usage: result.usage,
+            fallbackUsed: result.fallbackUsed,
+          }
+        : null,
+      error: result.success ? null : (result.message || "AI generation failed"),
+    });
+  } catch (err: any) {
+    sendResponse({ success: false, error: err?.message || "Bridge AI generation failed" });
+  }
+}
+
 async function handleSyncWithBackend(
   message: any,
   sendResponse: (response: any) => void
 ) {
   try {
     const { backendUrl } = message;
+    const base = assertSafeBackendUrl(String(backendUrl || "http://localhost:8000"));
+    const token = await getCredential("backend_session");
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
 
     // Fetch jobs from backend
-    const response = await fetch(`${backendUrl}/api/v1/jobs`, {
+    const response = await fetch(`${base}/api/v1/jobs?page=1&page_size=100`, {
       method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
     });
 
     if (!response.ok) {
-      throw new Error(`Backend error: ${response.status}`);
+      throw new Error(
+        response.status === 401
+          ? "Backend session required: save your JWT in Extension AI Settings."
+          : `Backend error: ${response.status}`
+      );
     }
 
-    const jobs = await response.json();
+    const body = await response.json();
+    const jobs = Array.isArray(body) ? body : (Array.isArray(body?.items) ? body.items : []);
 
     // Store jobs locally
     for (const job of jobs) {
@@ -901,16 +1064,13 @@ async function generateJobMatchScore(jobData: any): Promise<number> {
     const profile = await getProfile();
     if (!profile) return 0;
 
-    const answer = await generateAIAnswer({
-      question: `Analyze the job match between this job description and the candidate profile. Return ONLY a number between 0 and 100. Job: ${jobData.title}. Profile: ${JSON.stringify(profile)}.`,
-      jobId: null,
-      profile,
-      context: "job_match_analysis",
-    });
-
-    // generateAIAnswer returns { content, confidence, usage } — parse the score
-    // from the model's text response.
-    const match = (answer.content || "").match(/\b(\d{1,3})\b/);
+    const result = await generateWithRouter(
+      "job_matching",
+      "You are a job matching expert. Return ONLY a number between 0 and 100.",
+      `Analyze the job match between this job and candidate profile. Return ONLY a number between 0 and 100.\nJob: ${jobData.title || ""}\nDescription: ${(jobData.description || "").slice(0, 4000)}\nProfile: ${JSON.stringify(profile)}`
+    );
+    if (!result.success) return 50;
+    const match = (result.content || "").match(/\b(\d{1,3})\b/);
     const raw = match ? Number(match[1]) : 50;
     return Math.min(100, Math.max(0, raw));
   } catch (error) {
@@ -921,15 +1081,18 @@ async function generateJobMatchScore(jobData: any): Promise<number> {
 
 async function getProfile(): Promise<any> {
   return new Promise((resolve) => {
-    chrome.storage.sync.get(["profile"], (result) => {
-      resolve(result.profile || null);
+    chrome.storage.local.get(["profile", "candidate_profile"], (result) => {
+      const p = result.profile;
+      const cp = result.candidate_profile;
+      if (p && (p.fullName || p.email)) resolve(p);
+      else resolve(cp || p || null);
     });
   });
 }
 
 async function getStoredJobs(): Promise<any[]> {
   return new Promise((resolve) => {
-    chrome.storage.sync.get(["jobs"], (result) => {
+    chrome.storage.local.get(["jobs"], (result) => {
       resolve(result.jobs || []);
     });
   });
@@ -937,7 +1100,7 @@ async function getStoredJobs(): Promise<any[]> {
 
 async function getStoredApplications(): Promise<any[]> {
   return new Promise((resolve) => {
-    chrome.storage.sync.get(["applications"], (result) => {
+    chrome.storage.local.get(["applications"], (result) => {
       resolve(result.applications || []);
     });
   });
@@ -945,61 +1108,56 @@ async function getStoredApplications(): Promise<any[]> {
 
 // ─── Context Menu ───
 function setupContextMenu() {
-  chrome.contextMenus.create({
-    id: "jobpilot_detect",
-    title: "JobPilot Pro: Detect & match this job",
-    contexts: ["page"],
-  });
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "jobpilot_detect",
+      title: "JobPilot Pro: Detect & match this job",
+      contexts: ["page"],
+    });
 
-  chrome.contextMenus.create({
-    id: "jobpilot_analyze",
-    title: "JobPilot Pro: Analyze this job with AI",
-    contexts: ["page"],
-  });
+    chrome.contextMenus.create({
+      id: "jobpilot_analyze",
+      title: "JobPilot Pro: Analyze this job with AI",
+      contexts: ["page"],
+    });
 
-  chrome.contextMenus.create({
-    id: "jobpilot_open_dashboard",
-    title: "JobPilot Pro: Open dashboard",
-    contexts: ["page"],
-  });
-
-  chrome.contextMenus.onClicked.addListener((info, tab) => {
-    switch (info.menuItemId) {
-      case "jobpilot_detect":
-        // Send message to content script
-        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-          if (tabs[0]) {
-            chrome.tabs.sendMessage(tabs[0].id!, {
-              type: "JOBPILOT_DETECT",
-              url: tab.url,
-            });
-          }
-        });
-        break;
-
-      case "jobpilot_analyze":
-        // Send message to content script
-        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-          if (tabs[0]) {
-            chrome.tabs.sendMessage(tabs[0].id!, {
-              type: "JOBPILOT_GET_PROFILE",
-            });
-            chrome.tabs.sendMessage(tabs[0].id!, {
-              type: "JOBPILOT_GET_RESUMES",
-            });
-          }
-        });
-        break;
-
-      case "jobpilot_open_dashboard":
-        // Open the bundled dashboard instead of a non-existent external site.
-        chrome.tabs.create({
-          url: chrome.runtime.getURL("side_panel.html"),
-        });
-        break;
-    }
+    chrome.contextMenus.create({
+      id: "jobpilot_open_dashboard",
+      title: "JobPilot Pro: Open dashboard",
+      contexts: ["page"],
+    });
   });
 }
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  switch (info.menuItemId) {
+    case "jobpilot_detect":
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        if (tabs[0]) {
+          chrome.tabs.sendMessage(tabs[0].id!, {
+            type: "JOBPILOT_DETECT",
+            url: tab?.url,
+          });
+        }
+      });
+      break;
+
+    case "jobpilot_analyze":
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        if (tabs[0]) {
+          chrome.tabs.sendMessage(tabs[0].id!, { type: "JOBPILOT_GET_PROFILE" });
+          chrome.tabs.sendMessage(tabs[0].id!, { type: "JOBPILOT_GET_RESUMES" });
+        }
+      });
+      break;
+
+    case "jobpilot_open_dashboard":
+      chrome.tabs.create({
+        url: chrome.runtime.getURL("side_panel.html"),
+      });
+      break;
+  }
+});
 
 // Initialize on install
 chrome.runtime.onInstalled.addListener(() => {
@@ -1016,20 +1174,20 @@ chrome.runtime.onStartup.addListener(() => {
 
 async function initializeState() {
   try {
-    // Get or create default profile from backend
+    // Load or initialize empty user profile in local storage only
     const profile = await getOrCreateDefaultProfile();
     if (profile) {
-      chrome.storage.sync.set({ profile });
-      console.log("[JobPilot Pro] Default profile loaded");
+      chrome.storage.local.set({ profile });
+      console.log("[JobPilot Pro] Default profile initialized");
     }
 
-    // Load jobs from backend
-    // Get the configured backend URL from extension storage (defaults to localhost for dev)
-    const [storedBackend, defaultBackend] = await Promise.all([
-      new Promise(resolve => chrome.storage.sync.get("backendUrl", resolve)),
-      Promise.resolve("http://localhost:8000")
-    ]);
-    const backendUrl = String((storedBackend as any)?.backendUrl || defaultBackend).replace(/\/+$/, "");
+    // Load jobs from configured backend if authenticated
+    const storedBackend: any = await new Promise((resolve) =>
+      chrome.storage.local.get(["backendUrl", "ai_backend_url"], resolve)
+    );
+    const backendUrl = String(
+      storedBackend?.ai_backend_url || storedBackend?.backendUrl || "http://localhost:8000"
+    ).replace(/\/+$/, "");
     await syncFromBackend(backendUrl);
   } catch (error) {
     console.error("[JobPilot Pro] Initialization error:", error);
@@ -1038,7 +1196,7 @@ async function initializeState() {
 
 async function getOrCreateDefaultProfile(): Promise<any> {
   return new Promise((resolve) => {
-    chrome.storage.sync.get(["profile"], (result) => {
+    chrome.storage.local.get(["profile"], (result) => {
       if (result.profile) {
         resolve(result.profile);
       } else {
@@ -1049,29 +1207,12 @@ async function getOrCreateDefaultProfile(): Promise<any> {
           email: "",
           phone: "",
           location: "",
-          headline: "Power BI Developer",
-          totalExperience: 11,
-          relevantExperience: 7,
-          targetDesignations: [
-            "Senior Power BI Developer",
-            "Power BI Lead",
-            "Lead Power BI Developer",
-            "BI Manager",
-            "Analytics Manager",
-          ],
-          industries: ["BPO", "BFSI", "Healthcare RCM", "Insurance"],
-          techStack: [
-            "Power BI",
-            "DAX",
-            "Power Query",
-            "SQL Server",
-            "Microsoft Fabric",
-            "Excel",
-            "Power Automate",
-            "Power Apps",
-            "ETL",
-            "Data Modeling",
-          ],
+          headline: "",
+          totalExperience: 0,
+          relevantExperience: 0,
+          targetDesignations: [],
+          industries: [],
+          techStack: [],
         };
         resolve(defaultProfile);
       }
@@ -1081,15 +1222,21 @@ async function getOrCreateDefaultProfile(): Promise<any> {
 
 async function syncFromBackend(backendUrl: string): Promise<void> {
   try {
-      const response = await fetch(`${backendUrl}/api/v1/jobs`, {
+      const safeBase = assertSafeBackendUrl(backendUrl);
+      const token = await getCredential("backend_session");
+      if (!token) return;
+      const response = await fetch(`${safeBase}/api/v1/jobs?page=1&page_size=50`, {
         method: "GET",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`,
+        },
       });
 
       if (response.ok) {
-        const jobs = await response.json();
-        const storedJobs = await getStoredJobs();
-        const uniqueJobs = [...new Map(jobs.map((j: any) => [j.url || j.extern_id, j])).values()];
+        const body = await response.json();
+        const jobs = Array.isArray(body) ? body : (Array.isArray(body?.items) ? body.items : []);
+        const uniqueJobs = [...new Map(jobs.map((j: any) => [j.url || j.extern_id || j.id, j])).values()];
         uniqueJobs.forEach((job) => storeJob(job));
         console.log(`[JobPilot Pro] Synced ${uniqueJobs.length} jobs from backend`);
       }

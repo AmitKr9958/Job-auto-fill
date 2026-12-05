@@ -24,6 +24,10 @@ services:
         sync: false
       - key: SECRET_KEY
         generateValue: true
+      - key: RESUME_ENCRYPTION_KEY
+        generateValue: true
+      - key: OAUTH_ENCRYPTION_KEY
+        generateValue: true
       - key: SCHEDULER_TOKEN
         sync: false
       - key: SCHEDULER_ENABLED

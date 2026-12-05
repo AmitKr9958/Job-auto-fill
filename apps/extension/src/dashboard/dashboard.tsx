@@ -191,7 +191,7 @@ function Discover({ data, reload }: any) {
   return <div className="grid g2">
     <div className="card"><h2>Import jobs you found</h2>
       <p className="muted tiny" style={{marginBottom:10}}>Paste JSON or lines of <span className="mono">Title | Company | URL</span>. Sources without permitted automation are user-assisted only — the extension never auto-scrapes them.</p>
-      <textarea rows={9} value={text} onChange={e => setText(e.target.value)} placeholder='Senior Power BI Developer | Acme | https://acme.example/job/1' />
+      <textarea rows={9} value={text} onChange={e => setText(e.target.value)} placeholder='Senior Data Analyst | Acme | https://acme.example/job/1' />
       <div className="row" style={{marginTop:10}}><button className="btn" onClick={run} disabled={!text.trim()}>Import & normalize</button>{result && <span className="tiny muted">{result}</span>}</div>
     </div>
     <div className="card"><h2>Saved searches</h2>

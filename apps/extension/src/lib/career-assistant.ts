@@ -490,7 +490,7 @@ function performanceAnswer(ctx: CareerContext): string {
 
 function helpAnswer(): string {
   const examples: Record<string, string> = {
-    find_jobs: "find jobs for a Power BI Developer",
+    find_jobs: "find jobs for a Data Analyst",
     apply_today: "apply today",
     companies_hiring: "which companies are hiring",
     higher_salary: "find higher salary roles",

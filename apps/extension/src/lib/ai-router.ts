@@ -40,7 +40,10 @@ export interface AIConfig {
   activeProvider: string;
   fallbackProvider: string | null;
   mode: RouterMode;
+  allowPaid?: boolean;
+  ollamaMode?: "auto" | "local" | "backend";
   taskModels: Record<Task, { provider: string; model: string } | "auto">;
+  taskFallbacks?: Partial<Record<Task, { provider: string; model: string }>>;
   providers: Record<string, ProviderConfig>;
   temperature: number;
   maxTokens: number;
@@ -72,7 +75,10 @@ export function defaultConfig(): AIConfig {
     activeProvider: "ollama",
     fallbackProvider: null,
     mode: "balanced",
+    allowPaid: false,
+    ollamaMode: "auto",
     taskModels,
+    taskFallbacks: {},
     providers,
     temperature: 0.3,
     maxTokens: 1024,
@@ -91,6 +97,7 @@ export async function getAIConfig(): Promise<AIConfig> {
         ...saved,
         providers: { ...base.providers, ...(saved.providers || {}) },
         taskModels: { ...base.taskModels, ...(saved.taskModels || {}) },
+        taskFallbacks: { ...(saved.taskFallbacks || {}) },
       });
     });
   });
@@ -118,8 +125,10 @@ export async function resolveTarget(task: Task, config: AIConfig): Promise<Targe
   const descriptor = getProvider(providerId);
   const pc = config.providers?.[providerId];
   if (!descriptor || !pc || !pc.enabled) return null;
+  if (descriptor.paid && !config.allowPaid) return null;
   model = model || pc.selectedModel || descriptor.defaultModel;
   if (!model) return null;
+  if (providerId === "openrouter" && !model.endsWith(":free") && !config.allowPaid) return null;
   const apiKey = await getCredential(providerId);
   if (descriptor.requiresKey && !apiKey) return null;
   return { providerId, model, baseUrl: resolveBaseUrl(descriptor, pc.baseUrl), apiKey };
@@ -174,12 +183,16 @@ async function attempt(target: Target, task: Task, system: string, user: string,
   let url: string;
   let init: RequestInit;
   if (target.providerId === "ollama") {
-    // Ollama requests go through the authenticated backend proxy. The JWT is
-    // stored only in the encrypted credential vault, never in sync storage.
-    const gateway = await new Promise<{ ai_backend_url?: string }>((resolve) => {
-      chrome.storage.local.get(["ai_backend_url"], (r: any) => resolve(r || {}));
-    });
-    const backendUrl = String(gateway.ai_backend_url || "http://localhost:8000").replace(/\/+$/, "");
+    // Support three secure Ollama paths:
+    // 1. Local Companion (127.0.0.1:11435) if token configured
+    // 2. Direct Local Ollama (127.0.0.1:11434/api/chat, think=false) in service worker
+    // 3. Authenticated backend gateway (${backendUrl}/api/v1/ai/chat/completions)
+    const localGw = await new Promise<any>((resolve) =>
+      chrome.storage.local.get(["ai_backend_url", "backendUrl"], (r: any) => resolve(r || {}))
+    );
+    const backendUrl = String(
+      localGw.ai_backend_url || localGw.backendUrl || "http://localhost:8000"
+    ).replace(/\/+$/, "");
     const backendOrigin = new URL(backendUrl);
     const localBackend = backendOrigin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(backendOrigin.hostname);
     if ((!localBackend && backendOrigin.protocol !== "https:") || backendOrigin.username || backendOrigin.password || backendOrigin.search || backendOrigin.hash) {
@@ -188,26 +201,61 @@ async function attempt(target: Target, task: Task, system: string, user: string,
       throw err;
     }
     const sessionToken = await getCredential("backend_session");
-    if (!sessionToken) {
-      const err: any = new Error("Connect your backend session in AI Settings before using Ollama.");
-      err.kind = "unconfigured";
-      throw err;
+    const companionToken = await getCredential("local_companion");
+    const mode = config.ollamaMode || "auto";
+
+    if (mode === "backend" || (mode === "auto" && sessionToken && !companionToken && localBackend)) {
+      if (!sessionToken) {
+        const err: any = new Error("Connect your backend session in AI Settings before using the backend Ollama gateway.");
+        err.kind = "unconfigured";
+        throw err;
+      }
+      url = `${backendUrl}/api/v1/ai/chat/completions`;
+      init = {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${sessionToken}`,
+        },
+        body: JSON.stringify({
+          model: target.model,
+          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          temperature: config.temperature,
+          max_tokens: config.maxTokens,
+          stream: false,
+        }),
+      };
+    } else if (companionToken) {
+      url = "http://127.0.0.1:11435/v1/chat/completions";
+      init = {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${companionToken}`,
+        },
+        body: JSON.stringify({
+          model: target.model,
+          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          temperature: config.temperature,
+          max_tokens: config.maxTokens,
+          think: false,
+        }),
+      };
+    } else {
+      const baseOllama = (target.baseUrl || "http://127.0.0.1:11434/v1").replace(/\/v1\/?$/, "");
+      url = `${baseOllama}/api/chat`;
+      init = {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: target.model,
+          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          stream: false,
+          think: false,
+          options: { temperature: config.temperature, num_predict: config.maxTokens },
+        }),
+      };
     }
-    url = `${backendUrl}/api/v1/ai/chat/completions`;
-    init = {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${sessionToken}`,
-      },
-      body: JSON.stringify({
-        model: target.model,
-        messages: [{ role: "system", content: system }, { role: "user", content: user }],
-        temperature: config.temperature,
-        max_tokens: config.maxTokens,
-        stream: false,
-      }),
-    };
   } else {
     const built = buildChatRequest({
       provider: descriptor,
@@ -237,7 +285,18 @@ async function attempt(target: Target, task: Task, system: string, user: string,
       err.status = response.status;
       throw err;
     }
-    const parsed = parseChatResponse(descriptor.chatStyle, JSON.parse(text));
+    const rawBody = JSON.parse(text);
+    const normalizedBody = rawBody?.message?.content !== undefined && !rawBody?.choices
+      ? {
+          choices: [{ message: { content: rawBody.message.content } }],
+          usage: {
+            prompt_tokens: rawBody.prompt_eval_count || 0,
+            completion_tokens: rawBody.eval_count || 0,
+            total_tokens: (rawBody.prompt_eval_count || 0) + (rawBody.eval_count || 0),
+          },
+        }
+      : rawBody;
+    const parsed = parseChatResponse(descriptor.chatStyle, normalizedBody);
     if (!parsed.content) {
       const err: any = new Error("The provider returned an empty response.");
       err.kind = "invalid_json";
@@ -290,15 +349,25 @@ export async function generateWithRouter(
     let result = await attempt(primary, task, system, user, config);
     return result;
   } catch (primaryError: any) {
-    // Never retry an invalid key or insufficient credits.
-    if (!isRetryable(primaryError.kind as ErrorKind) || !config.fallbackProvider || config.fallbackProvider === primary.providerId) {
+    // Honor per-task fallback before global fallbackProvider; never retry invalid keys or insufficient credits.
+    const taskFallback = config.taskFallbacks?.[task];
+    const fallbackProviderId = taskFallback?.provider || config.fallbackProvider;
+    if (!isRetryable(primaryError.kind as ErrorKind) || !fallbackProviderId || fallbackProviderId === primary.providerId) {
       return {
         success: false, content: "", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
         servedBy: { provider: primary.providerId, model: primary.model }, fallbackUsed: false,
         errorKind: primaryError.kind, message: primaryError.message || friendlyError(primaryError.kind, primaryError.status),
       };
     }
-    const fallbackTarget = await resolveTarget("career_assistant", { ...config, activeProvider: config.fallbackProvider, fallbackProvider: null });
+    const fallbackConfig: AIConfig = {
+      ...config,
+      activeProvider: fallbackProviderId,
+      fallbackProvider: null,
+      taskModels: taskFallback
+        ? { ...config.taskModels, [task]: { provider: taskFallback.provider, model: taskFallback.model } }
+        : { ...config.taskModels, [task]: "auto" },
+    };
+    const fallbackTarget = await resolveTarget(task, fallbackConfig);
     if (!fallbackTarget || fallbackTarget.providerId === primary.providerId) {
       return {
         success: false, content: "", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },

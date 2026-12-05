@@ -8,17 +8,34 @@ import { ApiError, apiBaseLabel, loginRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { buttonPrimary, inputClass } from "@/components/ui";
 
+function safeNext(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/overview";
+  return raw;
+}
+
 export default function LoginPage() {
   const auth = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [apiLabel, setApiLabel] = useState("Configured backend");
+  const [nextPath, setNextPath] = useState("/overview");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (auth.ready && auth.user) router.replace("/overview");
-  }, [auth.ready, auth.user, router]);
+    setApiLabel(apiBaseLabel());
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("reason") === "expired") {
+      setNotice("Your session expired. Sign in again to continue.");
+    }
+    setNextPath(safeNext(params.get("next")));
+  }, []);
+
+  useEffect(() => {
+    if (auth.ready && auth.user) router.replace(nextPath);
+  }, [auth.ready, auth.user, nextPath, router]);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -27,7 +44,7 @@ export default function LoginPage() {
     try {
       const session = await loginRequest(email.trim(), password);
       auth.signIn(session.access_token, session.user);
-      router.replace("/overview");
+      router.replace(nextPath);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Sign-in failed. Please try again.");
     } finally {
@@ -97,13 +114,18 @@ export default function LoginPage() {
                 type="password"
                 autoComplete="current-password"
                 required
-                minLength={8}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 className={inputClass}
-                placeholder="At least 8 characters"
+                placeholder="Your password"
               />
             </label>
+
+            {notice ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+                {notice}
+              </p>
+            ) : null}
 
             {error ? (
               <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">
@@ -124,7 +146,7 @@ export default function LoginPage() {
             </Link>
           </p>
           <p className="mt-8 text-[11px] text-slate-400">
-            API: {apiBaseLabel()}
+            API: {apiLabel}
           </p>
         </div>
       </section>

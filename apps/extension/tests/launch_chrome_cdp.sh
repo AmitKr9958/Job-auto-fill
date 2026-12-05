@@ -20,6 +20,7 @@ mkdir -p "$PROFILE"
 # This is more reliable than depending on Xvfb on the runner.
 "$CHROME_BIN" \
   --headless=new --no-sandbox --disable-dev-shm-usage --disable-gpu \
+  --disable-features=DisableLoadExtensionCommandLineSwitch \
   --remote-debugging-port=9224 --remote-allow-origins=* \
   --user-data-dir="$PROFILE" \
   --load-extension="$EXT_DIR" \

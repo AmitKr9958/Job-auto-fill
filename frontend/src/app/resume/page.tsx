@@ -22,7 +22,7 @@ import {
   buttonSecondary,
   inputClass,
 } from "@/components/ui";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, downloadAuthenticatedFile } from "@/lib/api";
 
 interface Resume {
   id: number;
@@ -63,6 +63,32 @@ interface WorkExperience {
   end_date?: string | null;
 }
 
+interface EducationItem {
+  id: number;
+  school: string;
+  degree: string;
+  field_of_study?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+}
+
+interface CertificationItem {
+  id: number;
+  name: string;
+  issuer?: string | null;
+  issue_date?: string | null;
+}
+
+interface ResumeVersionItem {
+  id: number;
+  resume_id: number;
+  version_name: string;
+  content: string;
+  content_json?: string | null;
+  generated_from_job_id?: number | null;
+  created_at?: string | null;
+}
+
 interface OptimizeResult {
   optimized_sections: Record<string, unknown>;
   revision_notes: string;
@@ -84,11 +110,14 @@ const emptyProfile: Profile = {
   portfolio_url: "",
 };
 
-export default function ResumePage() {
+function ResumeContent() {
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [profile, setProfile] = useState<Profile>(emptyProfile);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [experience, setExperience] = useState<WorkExperience[]>([]);
+  const [educationList, setEducationList] = useState<EducationItem[]>([]);
+  const [certifications, setCertifications] = useState<CertificationItem[]>([]);
+  const [versions, setVersions] = useState<ResumeVersionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -103,25 +132,42 @@ export default function ResumePage() {
     start_date: "",
     end_date: "",
   });
+  const [edu, setEdu] = useState({ school: "", degree: "", field_of_study: "", end_date: "" });
+  const [cert, setCert] = useState({ name: "", issuer: "", issue_date: "" });
   const [optimizeOpen, setOptimizeOpen] = useState(false);
   const [optimizeJob, setOptimizeJob] = useState({ title: "", description: "" });
   const [optimizing, setOptimizing] = useState(false);
   const [optimizeResult, setOptimizeResult] = useState<OptimizeResult | null>(null);
+  const [sectionsPreview, setSectionsPreview] = useState<{ extraction_method?: string; sections?: Record<string, unknown> } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    const [resumeResult, profileResult, skillResult, workResult] =
+    const [resumeResult, profileResult, skillResult, workResult, eduResult, certResult] =
       await Promise.allSettled([
         api<{ items: Resume[] }>("/api/v1/resumes?is_master=true"),
         api<Profile>("/api/v1/users/me/profile"),
         api<{ items: Skill[] }>("/api/v1/users/me/skills"),
         api<{ items: WorkExperience[] }>("/api/v1/users/me/work-experience"),
+        api<{ items: EducationItem[] }>("/api/v1/users/me/education"),
+        api<{ items: CertificationItem[] }>("/api/v1/users/me/certifications"),
       ]);
-    if (resumeResult.status === "fulfilled") setResumes(resumeResult.value.items);
+    if (resumeResult.status === "fulfilled") {
+      setResumes(resumeResult.value.items);
+      const firstId = resumeResult.value.items[0]?.id;
+      if (firstId) {
+        api<ResumeVersionItem[]>(`/api/v1/resumes/${firstId}/versions`)
+          .then(setVersions)
+          .catch(() => {});
+      } else {
+        setVersions([]);
+      }
+    }
     if (profileResult.status === "fulfilled") setProfile(profileResult.value);
     if (skillResult.status === "fulfilled") setSkills(skillResult.value.items);
     if (workResult.status === "fulfilled") setExperience(workResult.value.items);
+    if (eduResult.status === "fulfilled") setEducationList(eduResult.value.items);
+    if (certResult.status === "fulfilled") setCertifications(certResult.value.items);
     const failure = [resumeResult, skillResult, workResult].find(
       (result) => result.status === "rejected",
     );
@@ -250,6 +296,91 @@ export default function ResumePage() {
     }
   }
 
+  async function removeWork(id: number) {
+    try {
+      await api(`/api/v1/users/me/work-experience/${id}`, { method: "DELETE" });
+      setExperience((current) => current.filter((item) => item.id !== id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Work experience could not be removed.");
+    }
+  }
+
+  async function addEducation(event: React.FormEvent) {
+    event.preventDefault();
+    if (!edu.school.trim() || !edu.degree.trim()) {
+      setError("School and degree are required.");
+      return;
+    }
+    try {
+      await api<EducationItem>("/api/v1/users/me/education", {
+        method: "POST",
+        body: JSON.stringify({
+          school: edu.school.trim(),
+          degree: edu.degree.trim(),
+          field_of_study: edu.field_of_study || null,
+          end_date: edu.end_date || null,
+        }),
+      });
+      setEdu({ school: "", degree: "", field_of_study: "", end_date: "" });
+      const result = await api<{ items: EducationItem[] }>("/api/v1/users/me/education");
+      setEducationList(result.items);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Education could not be added.");
+    }
+  }
+
+  async function removeEducation(id: number) {
+    try {
+      await api(`/api/v1/users/me/education/${id}`, { method: "DELETE" });
+      setEducationList((current) => current.filter((item) => item.id !== id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Education could not be removed.");
+    }
+  }
+
+  async function addCertification(event: React.FormEvent) {
+    event.preventDefault();
+    if (!cert.name.trim()) {
+      setError("Certification name is required.");
+      return;
+    }
+    try {
+      await api<CertificationItem>("/api/v1/users/me/certifications", {
+        method: "POST",
+        body: JSON.stringify({
+          name: cert.name.trim(),
+          issuer: cert.issuer || null,
+          issue_date: cert.issue_date || null,
+        }),
+      });
+      setCert({ name: "", issuer: "", issue_date: "" });
+      const result = await api<{ items: CertificationItem[] }>("/api/v1/users/me/certifications");
+      setCertifications(result.items);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Certification could not be added.");
+    }
+  }
+
+  async function removeCertification(id: number) {
+    try {
+      await api(`/api/v1/users/me/certifications/${id}`, { method: "DELETE" });
+      setCertifications((current) => current.filter((item) => item.id !== id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Certification could not be removed.");
+    }
+  }
+
+  async function inspectSections(resumeId: number) {
+    try {
+      const res = await api<{ extraction_method?: string; sections?: Record<string, unknown> }>(
+        `/api/v1/resumes/${resumeId}/sections`,
+      );
+      setSectionsPreview(res);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not load extracted sections.");
+    }
+  }
+
   async function optimize() {
     const resume = resumes[0];
     if (!resume) {
@@ -288,7 +419,7 @@ export default function ResumePage() {
   }
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Resume studio"
         description="Upload, parse, correct and tailor. Extracted values are shown for review — nothing is silently treated as fact."
@@ -352,6 +483,13 @@ export default function ResumePage() {
                         <Badge tone={resume.status === "ready" ? "green" : "amber"}>
                           {resume.status}
                         </Badge>
+                        <button
+                          type="button"
+                          onClick={() => void inspectSections(resume.id)}
+                          className="rounded border border-slate-200 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-50"
+                        >
+                          Sections
+                        </button>
                         <a
                           href="#"
                           className="rounded p-1 text-slate-500 hover:bg-slate-100"
@@ -373,6 +511,21 @@ export default function ResumePage() {
                     ))}
                   </ul>
                 )}
+                {sectionsPreview ? (
+                  <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                    <div className="flex items-center justify-between text-xs font-medium text-amber-900">
+                      <span>
+                        Extracted sections ({sectionsPreview.extraction_method || "heuristic"} — verify before saving)
+                      </span>
+                      <button type="button" onClick={() => setSectionsPreview(null)} className="underline">
+                        Close
+                      </button>
+                    </div>
+                    <pre className="jp-scrollbar mt-2 max-h-48 overflow-auto text-xs text-slate-700">
+                      {JSON.stringify(sectionsPreview.sections || {}, null, 2)}
+                    </pre>
+                  </div>
+                ) : null}
               </div>
             </Card>
 
@@ -531,6 +684,20 @@ export default function ResumePage() {
                   onChange={(event) => setWork({ ...work, location: event.target.value })}
                   aria-label="Work location"
                 />
+                <input
+                  type="date"
+                  className={inputClass}
+                  value={work.start_date}
+                  onChange={(event) => setWork({ ...work, start_date: event.target.value })}
+                  aria-label="Start date"
+                />
+                <input
+                  type="date"
+                  className={inputClass}
+                  value={work.end_date}
+                  onChange={(event) => setWork({ ...work, end_date: event.target.value })}
+                  aria-label="End date"
+                />
                 <button type="submit" className={buttonSecondary}>
                   <Plus className="h-4 w-4" aria-hidden="true" /> Add experience
                 </button>
@@ -540,15 +707,112 @@ export default function ResumePage() {
               ) : (
                 <ul className="mt-3 space-y-2">
                   {experience.map((item) => (
-                    <li key={item.id} className="rounded-lg border border-slate-200 p-2 text-sm">
-                      <p className="font-medium">{item.designation}</p>
-                      <p className="text-xs text-slate-500">
-                        {item.company} · {item.location || "Not provided"}
-                      </p>
+                    <li key={item.id} className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 p-2 text-sm">
+                      <div>
+                        <p className="font-medium">{item.designation}</p>
+                        <p className="text-xs text-slate-500">
+                          {item.company} · {item.location || "Not provided"}
+                          {item.start_date ? ` · ${item.start_date} – ${item.end_date || "Present"}` : ""}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void removeWork(item.id)}
+                        className="text-slate-400 hover:text-rose-600"
+                        aria-label={`Remove ${item.designation}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </li>
                   ))}
                 </ul>
               )}
+            </Card>
+
+            <Card className="p-5">
+              <h2 className="font-semibold">Education &amp; certifications</h2>
+              <form onSubmit={addEducation} className="mt-3 grid gap-2 sm:grid-cols-2">
+                <input
+                  className={inputClass}
+                  placeholder="School / University"
+                  value={edu.school}
+                  onChange={(e) => setEdu({ ...edu, school: e.target.value })}
+                  aria-label="School"
+                />
+                <input
+                  className={inputClass}
+                  placeholder="Degree (e.g. B.Tech)"
+                  value={edu.degree}
+                  onChange={(e) => setEdu({ ...edu, degree: e.target.value })}
+                  aria-label="Degree"
+                />
+                <input
+                  className={inputClass}
+                  placeholder="Field of study"
+                  value={edu.field_of_study}
+                  onChange={(e) => setEdu({ ...edu, field_of_study: e.target.value })}
+                  aria-label="Field of study"
+                />
+                <button type="submit" className={buttonSecondary}>
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Add education
+                </button>
+              </form>
+              {educationList.length ? (
+                <ul className="mt-3 space-y-2">
+                  {educationList.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-2 text-xs">
+                      <span>
+                        <strong>{item.degree}</strong> {item.field_of_study ? `(${item.field_of_study})` : ""} · {item.school}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void removeEducation(item.id)}
+                        className="text-slate-400 hover:text-rose-600"
+                        aria-label={`Remove ${item.degree}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+
+              <form onSubmit={addCertification} className="mt-4 grid gap-2 border-t border-slate-100 pt-4 sm:grid-cols-3">
+                <input
+                  className={inputClass}
+                  placeholder="Certification name"
+                  value={cert.name}
+                  onChange={(e) => setCert({ ...cert, name: e.target.value })}
+                  aria-label="Certification"
+                />
+                <input
+                  className={inputClass}
+                  placeholder="Issuer"
+                  value={cert.issuer}
+                  onChange={(e) => setCert({ ...cert, issuer: e.target.value })}
+                  aria-label="Issuer"
+                />
+                <button type="submit" className={buttonSecondary}>
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Add cert
+                </button>
+              </form>
+              {certifications.length ? (
+                <ul className="mt-3 space-y-1">
+                  {certifications.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between rounded border border-slate-200 px-2 py-1 text-xs">
+                      <span>{item.name}{item.issuer ? ` · ${item.issuer}` : ""}</span>
+                      <button
+                        type="button"
+                        onClick={() => void removeCertification(item.id)}
+                        className="text-slate-400 hover:text-rose-600"
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </Card>
 
             <Card className="p-5">
@@ -616,6 +880,45 @@ export default function ResumePage() {
                       Missing: {optimizeResult.missing_skills.join(", ")}
                     </p>
                   ) : null}
+                  <a
+                    href={`data:text/plain;charset=utf-8,${encodeURIComponent(JSON.stringify(optimizeResult.optimized_sections, null, 2))}`}
+                    download={`tailored-resume-${optimizeJob.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "draft"}.json`}
+                    className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    Download tailored JSON
+                  </a>
+                </div>
+              ) : null}
+
+              {versions.length ? (
+                <div className="mt-4 border-t border-slate-100 pt-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Saved tailored versions ({versions.length})
+                  </h3>
+                  <ul className="mt-2 space-y-1.5">
+                    {versions.slice(0, 5).map((v) => (
+                      <li key={v.id} className="flex items-center justify-between rounded border border-slate-200 px-2 py-1.5 text-xs">
+                        <span className="truncate">
+                          {v.version_name} · {v.created_at?.slice(0, 10) || "—"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadAuthenticatedFile(
+                              `/api/v1/resumes/${resumes[0]?.id || v.resume_id}/versions/${v.id}/download`,
+                              `resume-version-${v.id}.md`,
+                            ).catch((err) =>
+                              setError(err instanceof ApiError ? err.detail : "Version download failed."),
+                            )
+                          }
+                          className="font-medium text-indigo-700 hover:underline"
+                        >
+                          Download
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ) : null}
             </Card>
@@ -639,24 +942,18 @@ export default function ResumePage() {
           />
         </div>
       ) : null}
+    </>
+  );
+}
+
+export default function ResumePage() {
+  return (
+    <AppShell>
+      <ResumeContent />
     </AppShell>
   );
 }
 
 async function downloadResume(id: number, title: string, fileType: string) {
-  const { getToken, apiBase } = await import("@/lib/api");
-  const token = getToken();
-  const response = await fetch(`${apiBase()}/api/v1/resumes/${id}/download`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!response.ok) throw new ApiError(response.status, "Download failed");
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `${title}.${fileType}`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  await downloadAuthenticatedFile(`/api/v1/resumes/${id}/download`, `${title}.${fileType}`);
 }

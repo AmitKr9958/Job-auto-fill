@@ -5,8 +5,20 @@
 from datetime import date, datetime
 from .base import BaseResponse
 from typing import Optional
-from pydantic import BaseModel, Field, ConfigDict
+from urllib.parse import urlsplit
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
+
+def _validate_http_url(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    parsed = urlsplit(cleaned)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("URL must use http:// or https://")
+    return cleaned
 
 
 class JobCreate(BaseModel):
@@ -30,6 +42,16 @@ class JobCreate(BaseModel):
     job_status: str = "active"
     metadata_json: Optional[str] = None  # raw source payload for later re-fetch
 
+    @field_validator("url", "career_url")
+    @classmethod
+    def check_urls(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        res = _validate_http_url(v)
+        if res is None:
+            raise ValueError("URL must not be empty")
+        return res
+
 
 class JobUpdate(BaseModel):
     title: Optional[str] = None
@@ -47,6 +69,11 @@ class JobUpdate(BaseModel):
     expires_date: Optional[str] = None
     job_status: Optional[str] = None
     source_reviewed: Optional[bool] = None
+
+    @field_validator("url", "career_url")
+    @classmethod
+    def check_urls(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_http_url(v)
 
 
 class JobRead(BaseModel):
@@ -123,17 +150,50 @@ class JobBulkCreate(BaseModel):
     jobs: list[JobCreate]
 
 
+class JobBulkFailure(BaseModel):
+    index: int
+    url: Optional[str] = None
+    title: Optional[str] = None
+    reason: str
+
+
+class JobBulkCreateOut(BaseModel):
+    created: list[JobRead]
+    failed: list[JobBulkFailure]
+    created_count: int
+    failed_count: int
+
+
+class RecentlyViewedJobRead(BaseModel):
+    job: JobRead
+    viewed_at: datetime
+
+
 class JobSearch(BaseModel):
-    """Search request body (all fields optional)."""
+    """Search request body (all fields optional).
+
+    This is the single public search schema.  ``schemas/job_search.py`` is a
+    legacy duplicate and is intentionally not re-exported.
+    """
     keywords: Optional[str] = None
+    title: Optional[str] = None
+    company: Optional[str] = None
+    industry: Optional[str] = None
     location: Optional[str] = None
     remote: Optional[bool] = None
+    on_site: Optional[bool] = None
+    hybrid: Optional[bool] = None
     employment_type: Optional[str] = None
     min_experience: Optional[int] = None
     max_experience: Optional[int] = None
     min_salary: Optional[float] = None
     max_salary: Optional[float] = None
+    skills: Optional[str] = None
+    technology_stack: Optional[str] = None
+    posted_after: Optional[str] = None
+    company_size: Optional[str] = None
     seniority: Optional[str] = None
+    description_keywords: Optional[str] = None
 
 
 class JobDeleted(BaseResponse):

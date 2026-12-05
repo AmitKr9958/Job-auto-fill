@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
@@ -41,6 +42,23 @@ def list_my_applications(
     return list_applications(current=current, db=db, page=1, page_size=50)
 
 
+@router.get("/reminders/upcoming", response_model=List[schemas.ApplicationRead])
+def upcoming_reminders(
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    return (
+        db.query(models.Application)
+        .filter(
+            models.Application.user_id == current["user"].id,
+            models.Application.is_deleted != True,  # noqa: E712
+            models.Application.reminder_at.isnot(None),
+        )
+        .order_by(models.Application.reminder_at.asc())
+        .all()
+    )
+
+
 @router.get("/{app_id}", response_model=schemas.ApplicationRead)
 def get_application(
     app_id: int,
@@ -71,6 +89,13 @@ def create_application(
             detail="An application record already exists for this job",
         )
     application = services.application_create(db, current["user"].id, payload)
+    db.flush()
+    services.application_create_event(
+        db,
+        application.id,
+        "created",
+        {"status": application.status, "reviewed": application.reviewed},
+    )
     try:
         db.commit()
     except IntegrityError:
@@ -93,7 +118,17 @@ def update_application(
     application = services.application_get_by_id(db, current["user"].id, app_id)
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
+    previous_status = application.status
+    previous_reviewed = bool(application.reviewed)
     updated = services.application_update(db, application, payload)
+    changes: dict[str, object] = {}
+    if payload.status is not None and payload.status != previous_status:
+        changes["from_status"] = previous_status
+        changes["to_status"] = payload.status
+    if payload.reviewed is not None and bool(payload.reviewed) != previous_reviewed:
+        changes["reviewed"] = bool(payload.reviewed)
+    if changes:
+        services.application_create_event(db, application.id, "updated", changes)
     db.commit()
     db.refresh(updated)
     return updated
@@ -128,11 +163,41 @@ def submit_application(
             status_code=409,
             detail="Mark the application as reviewed before submitting",
         )
+    previous_status = application.status
     application.status = "Applied"
     application.submission_date = date.today()
+    services.application_create_event(
+        db,
+        application.id,
+        "submitted",
+        {
+            "from_status": previous_status,
+            "to_status": "Applied",
+            "human_confirmed": True,
+            "submission_date": application.submission_date.isoformat(),
+        },
+    )
     db.commit()
     db.refresh(application)
     return application
+
+
+@router.get("/{app_id}/events", response_model=list[schemas.ApplicationEventRead])
+def list_events(
+    app_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    application = services.application_get_by_id(db, current["user"].id, app_id)
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+    events = (
+        db.query(models.ApplicationEvent)
+        .filter(models.ApplicationEvent.application_id == app_id)
+        .order_by(models.ApplicationEvent.id.desc())
+        .all()
+    )
+    return [schemas.ApplicationEventRead.model_validate(event) for event in events]
 
 
 @router.post("/{app_id}/event", response_model=schemas.ApplicationEventRead)

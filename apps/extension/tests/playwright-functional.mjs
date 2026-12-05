@@ -17,11 +17,12 @@
  */
 import { chromium } from 'playwright';
 import fs from 'fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const FIX = process.env.CHROME_FIXTURE_URL || 'http://127.0.0.1:8765';
 const CDP_URL = process.env.CHROME_CDP_URL || 'http://127.0.0.1:9224';
-const LOG = process.env.CHROME_LAUNCH_LOG || '/tmp/jobpilot-chrome.log';
+const LOG = process.env.CHROME_LAUNCH_LOG || path.join(os.tmpdir(), 'jobpilot-chrome.log');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── Evidence recorder ──────────────────────────────────────────────────────────
@@ -447,49 +448,215 @@ try {
   record({ name: 'Multi-step navigation + state persistence', environment: ENV, action: 'multi-step', expected: 'advance', actual: e.message, status: 'FAIL' });
 }
 
-// ── 16. Shadow DOM support where implemented ──────────────────────────────────
+// ── 16. Shadow DOM support via Universal Engine ────────────────────────────────
 try {
-  const p = await openFixture('shadow_dom.html', 700);
-  const state = await p.evaluate(() => {
-    const host = document.querySelector('shadow-form');
-    const sr = host?.shadowRoot;
-    return { hasHost: !!host, hasShadow: !!sr, fields: sr ? sr.querySelectorAll('input').length : 0 };
+  const uniqueUrl = `${FIX}/shadow_dom.html?e2e=${Date.now()}`;
+  const p = await openFixtureUrl(uniqueUrl, 800);
+  const popup = await openExtPage('popup.html');
+  const res = await popup.evaluate(async (url) => {
+    const tabs = await chrome.tabs.query({ url });
+    const scan = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_SCAN_FIELDS' });
+    const fields = Array.isArray(scan?.data) ? scan.data : (scan?.fields || scan?.data?.fields || []);
+    const nameField = fields.find(f => f.semantic === 'fullName');
+    const emailField = fields.find(f => f.semantic === 'email');
+    const mappings = [];
+    if (nameField) mappings.push({ fieldId: nameField.id, semantic: 'fullName', value: 'Taylor Shadow', approved: true });
+    if (emailField) mappings.push({ fieldId: emailField.id, semantic: 'email', value: 'shadow@example.test', approved: true });
+    const apply = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_UNIVERSAL_AUTOFILL', mappings });
+    return { scanned: fields.length, apply };
+  }, uniqueUrl);
+  const shadowVals = await p.evaluate(() => {
+    const sr = document.querySelector('shadow-form')?.shadowRoot;
+    return {
+      name: sr?.querySelector('#shadow-name')?.value || '',
+      email: sr?.querySelector('#shadow-email')?.value || '',
+    };
   });
+  await popup.close();
   await p.close();
-  const ok = state.hasHost && state.hasShadow && state.fields > 0;
+  const ok = res.scanned >= 3 && shadowVals.name === 'Taylor Shadow' && shadowVals.email === 'shadow@example.test' && res.apply?.verified >= 2;
   record({
-    name: 'Shadow DOM support (fixture capability)', environment: ENV,
-    action: 'Inspect shadow-form shadowRoot and its inputs',
-    expected: 'Shadow root with fields present (extension scanning capability)',
-    actual: `host=${state.hasHost}, shadow=${state.hasShadow}, fields=${state.fields}`,
-    status: 'SKIPPED',
-    evidence: 'Fixture shadow root exists; extension shadow-DOM traversal is not verified by this test.',
+    name: 'Shadow DOM scanning and verified autofill', environment: ENV,
+    action: 'JOBPILOT_SCAN_FIELDS + JOBPILOT_UNIVERSAL_AUTOFILL on shadow_dom.html',
+    expected: 'Shadow DOM inputs scanned, filled, and verified in shadowRoot',
+    actual: `scanned=${res.scanned}, verified=${res.apply?.verified}, dom=${JSON.stringify(shadowVals)}`,
+    status: ok ? 'PASS' : 'FAIL',
   });
 } catch (e) {
-  record({ name: 'Shadow DOM support (fixture capability)', environment: ENV, action: 'shadow dom', expected: 'shadow root', actual: e.message, status: 'FAIL' });
+  record({ name: 'Shadow DOM scanning and verified autofill', environment: ENV, action: 'shadow dom', expected: 'verified shadow fill', actual: e.message, status: 'FAIL' });
 }
 
-// ── 17. Iframe support where permitted ────────────────────────────────────────
+// ── 17. Same-origin iframe scanning + cross-origin boundary disclosure ─────────
 try {
-  const p = await openFixture('iframe_form.html', 900);
-  const state = await p.evaluate(() => {
+  const sameUrl = `${FIX}/iframe_form.html?e2e=${Date.now()}`;
+  const p = await openFixtureUrl(sameUrl, 900);
+  const popup = await openExtPage('popup.html');
+  const sameRes = await popup.evaluate(async (url) => {
+    const tabs = await chrome.tabs.query({ url });
+    const scan = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_SCAN_FIELDS' });
+    const fields = Array.isArray(scan?.data) ? scan.data : (scan?.fields || scan?.data?.fields || []);
+    const nameField = fields.find(f => f.framePath && f.framePath !== 'main' && f.semantic === 'fullName');
+    let apply = null;
+    if (nameField) {
+      apply = await chrome.tabs.sendMessage(tabs[0].id, {
+        type: 'JOBPILOT_UNIVERSAL_AUTOFILL',
+        mappings: [{ fieldId: nameField.id, semantic: 'fullName', value: 'Taylor Frame', approved: true }],
+      });
+    }
+    return { count: fields.length, hasIframeField: !!nameField, inaccessible: scan?.inaccessibleFrames ?? scan?.data?.inaccessibleFrames ?? 0, apply };
+  }, sameUrl);
+  const iframeDomVal = await p.evaluate(() => {
     const f = document.getElementById('application-frame');
-    let inner = 0;
-    try { inner = f?.contentDocument?.querySelectorAll('input,textarea').length || 0; } catch { inner = -1; }
-    return { hasFrame: !!f, innerFields: inner };
+    return f?.contentDocument?.querySelector('input[type="text"]')?.value || '';
   });
+  await popup.close();
   await p.close();
-  const ok = state.hasFrame && state.innerFields !== 0;
+
+  const crossUrl = `${FIX}/cross_origin_iframe.html?e2e=${Date.now()}`;
+  const p2 = await openFixtureUrl(crossUrl, 900);
+  const popup2 = await openExtPage('popup.html');
+  const crossRes = await popup2.evaluate(async (url) => {
+    const tabs = await chrome.tabs.query({ url });
+    return await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_SCAN_FIELDS' });
+  }, crossUrl);
+  await popup2.close();
+  await p2.close();
+
+  const rawInacc = crossRes?.inaccessibleFrames ?? crossRes?.data?.inaccessibleFrames ?? [];
+  const inaccessibleCount = Array.isArray(rawInacc) ? rawInacc.length : Number(rawInacc || 0);
+  const ok = sameRes.hasIframeField && sameRes.apply?.verified === 1 && iframeDomVal === 'Taylor Frame' && inaccessibleCount >= 1;
   record({
-    name: 'Iframe support (same-origin permitted)', environment: ENV,
-    action: 'Inspect iframe and its inner form fields',
-    expected: 'Same-origin iframe fields accessible',
-    actual: `frame=${state.hasFrame}, innerFields=${state.innerFields}`,
-    status: 'SKIPPED',
-    evidence: 'Fixture iframe was inspected; extension iframe traversal is not verified by this test.',
+    name: 'Iframe support (same-origin fill + cross-origin boundary notice)', environment: ENV,
+    action: 'Scan & fill iframe_form.html + scan cross_origin_iframe.html',
+    expected: 'Same-origin iframe field verified=1 AND cross-origin inaccessibleFrames >= 1',
+    actual: `iframeVal=${iframeDomVal}, sameVerified=${sameRes.apply?.verified}, crossInaccessible=${inaccessibleCount}`,
+    status: ok ? 'PASS' : 'FAIL',
   });
 } catch (e) {
-  record({ name: 'Iframe support (same-origin permitted)', environment: ENV, action: 'iframe', expected: 'fields', actual: e.message, status: 'FAIL' });
+  record({ name: 'Iframe support (same-origin fill + cross-origin boundary notice)', environment: ENV, action: 'iframe', expected: 'fields + boundary notice', actual: e.message, status: 'FAIL' });
+}
+
+// ── 18. Custom ARIA combobox positive verification vs broken dropdown honest status ─
+try {
+  const url = `${FIX}/aria_combobox.html?e2e=${Date.now()}`;
+  const p = await openFixtureUrl(url, 800);
+  const popup = await openExtPage('popup.html');
+  const res = await popup.evaluate(async (tabUrl) => {
+    const tabs = await chrome.tabs.query({ url: tabUrl });
+    const scan = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_SCAN_FIELDS' });
+    const fields = Array.isArray(scan?.data) ? scan.data : (scan?.fields || scan?.data?.fields || []);
+    const working = fields.find(f => f.domId === 'aria-city-trigger');
+    const broken = fields.find(f => f.domId === 'aria-broken-trigger');
+    const mappings = [
+      { fieldId: working?.id, semantic: 'location', value: 'Austin, TX', approved: true },
+      { fieldId: broken?.id, semantic: 'location', value: 'Austin, TX', approved: true, overwrite: true },
+    ];
+    return await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_UNIVERSAL_AUTOFILL', mappings });
+  }, url);
+  const workingText = await p.evaluate(() => document.getElementById('aria-city-trigger')?.textContent?.trim());
+  await popup.close();
+  await p.close();
+  const details = res?.details || [];
+  const d0 = details[0]?.status;
+  const d1 = details[1]?.status;
+  const ok = d0 === 'verified' && workingText === 'Austin, TX' && (d1 === 'needs_review' || d1 === 'failed');
+  record({
+    name: 'Custom ARIA combobox post-write state verification (positive & negative)', environment: ENV,
+    action: 'Fill working combobox and intentionally broken combobox',
+    expected: 'Working reports verified with updated DOM; broken reports needs_review/failed',
+    actual: `working=${d0} (${workingText}), broken=${d1}`,
+    status: ok ? 'PASS' : 'FAIL',
+  });
+} catch (e) {
+  record({ name: 'Custom ARIA combobox post-write state verification (positive & negative)', environment: ENV, action: 'aria combobox', expected: 'honest verification', actual: e.message, status: 'FAIL' });
+}
+
+// ── 19. Sensitive field blocking + ATS adapters + never auto-submit ───────────
+try {
+  const ashbyUrl = `${FIX}/ashby.html?e2e=${Date.now()}`;
+  const p = await openFixtureUrl(ashbyUrl, 700);
+  let submitClicked = false;
+  await p.exposeFunction('__recordSubmitClick', () => { submitClicked = true; });
+  await p.evaluate(() => {
+    document.getElementById('submit-btn')?.addEventListener('click', () => window.__recordSubmitClick());
+  });
+  const popup = await openExtPage('popup.html');
+  const blockedRes = await popup.evaluate(async (tabUrl) => {
+    const tabs = await chrome.tabs.query({ url: tabUrl });
+    const ctx = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_PAGE_CONTEXT' });
+    const scan = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_SCAN_FIELDS' });
+    const scanned = Array.isArray(scan?.data) ? scan.data : (scan?.fields || []);
+    const authField = scanned.find(f => f.semantic === 'workAuthorization');
+    const nameField = scanned.find(f => f.semantic === 'fullName');
+    const apply = await chrome.tabs.sendMessage(tabs[0].id, {
+      type: 'JOBPILOT_UNIVERSAL_AUTOFILL',
+      mappings: [
+        { fieldId: nameField?.id, semantic: 'fullName', value: 'Taylor Ashby', approved: true },
+        { fieldId: authField?.id, semantic: 'workAuthorization', value: 'Yes', approved: true },
+      ],
+      allowSensitive: false,
+    });
+    return { adapter: ctx?.data?.adapter?.id, apply };
+  }, ashbyUrl);
+  const domState = await p.evaluate(() => ({
+    name: document.getElementById('ashby-name')?.value || '',
+    auth: document.getElementById('ashby-auth')?.value || '',
+  }));
+  await popup.close();
+  await p.close();
+  const blockedSkipped = (blockedRes?.apply?.skipped || []).some(
+    s => s.reason === 'sensitive-requires-authorization' || s.reason === 'not-approved'
+  );
+  const ok = blockedRes?.adapter === 'ashby' && domState.name === 'Taylor Ashby' && domState.auth === '' && blockedSkipped && !submitClicked;
+  record({
+    name: 'Sensitive field approval gate & manual-submit safety check', environment: ENV,
+    action: 'Fill fullName + unapproved workAuthorization on ashby.html',
+    expected: 'fullName filled, workAuthorization blocked unless explicitly approved, Submit never clicked',
+    actual: `adapter=${blockedRes?.adapter}, dom=${JSON.stringify(domState)}, blockedSkipped=${blockedSkipped}, submitClicked=${submitClicked}`,
+    status: ok ? 'PASS' : 'FAIL',
+  });
+} catch (e) {
+  record({ name: 'Sensitive field approval gate & manual-submit safety check', environment: ENV, action: 'sensitive gate', expected: 'blocked + no submit', actual: e.message, status: 'FAIL' });
+}
+
+// ── 20. Extended ATS fixture sweep (9 additional ATS portals) ─────────────────
+try {
+  const atsCases = [
+    ['icims.html', 'icims'],
+    ['smartrecruiters.html', 'smartrecruiters'],
+    ['taleo.html', 'taleo'],
+    ['workable.html', 'workable'],
+    ['bamboohr.html', 'bamboohr'],
+    ['jobvite.html', 'jobvite'],
+    ['successfactors.html', 'successfactors'],
+    ['oracle.html', 'oracle'],
+  ];
+  const popup = await openExtPage('popup.html');
+  const sweepResults = [];
+  for (const [file, expectedId] of atsCases) {
+    const url = `${FIX}/${file}?e2e=${Date.now()}`;
+    const tab = await openFixtureUrl(url, 600);
+    const out = await popup.evaluate(async (tabUrl) => {
+      const tabs = await chrome.tabs.query({ url: tabUrl });
+      const ctx = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_PAGE_CONTEXT' });
+      const scan = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_SCAN_FIELDS' });
+      return { adapter: ctx?.data?.adapter?.id, fields: (Array.isArray(scan?.data) ? scan.data : (scan?.fields || [])).length };
+    }, url);
+    await tab.close();
+    sweepResults.push({ file, expectedId, got: out.adapter, fields: out.fields });
+  }
+  await popup.close();
+  const ok = sweepResults.every(r => r.got === r.expectedId && r.fields >= 3);
+  record({
+    name: 'Extended ATS fixture detection + field scan (iCIMS/SR/Taleo/Workable/BambooHR/Jobvite/SAP/Oracle)',
+    environment: ENV,
+    action: 'Scan 8 additional ATS synthetic fixtures',
+    expected: 'Each fixture matches its ATS adapter and scans >= 3 fields',
+    actual: sweepResults.map(r => `${r.file}:${r.got}(${r.fields})`).join(', '),
+    status: ok ? 'PASS' : 'FAIL',
+  });
+} catch (e) {
+  record({ name: 'Extended ATS fixture detection + field scan (iCIMS/SR/Taleo/Workable/BambooHR/Jobvite/SAP/Oracle)', environment: ENV, action: 'ATS sweep', expected: 'all matched', actual: e.message, status: 'FAIL' });
 }
 
 // ── Summary ────────────────────────────────────────────────────────────────────
@@ -500,7 +667,7 @@ console.log('══════════════════════�
 console.log(`  PASS ${counts.PASS || 0} | FAIL ${counts.FAIL || 0} | BLOCKED ${counts.BLOCKED || 0} | SKIPPED ${counts.SKIPPED || 0} | TOTAL ${evidence.length}`);
 console.log('════════════════════════════════════════════════════════════\n');
 
-const OUT_FILE = process.env.CHROME_E2E_REPORT || '/tmp/jobpilot-chrome-e2e.json';
+const OUT_FILE = process.env.CHROME_E2E_REPORT || path.join(os.tmpdir(), 'jobpilot-chrome-e2e.json');
 fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
 fs.writeFileSync(OUT_FILE, JSON.stringify({ environment: ENV, extensionId: EXT_ID, counts, evidence }, null, 2));
 console.log(`Evidence written to ${OUT_FILE}`);

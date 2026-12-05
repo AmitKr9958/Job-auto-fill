@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><link rel="icon" href="data:,"><meta charset="utf-8"><title>ARIA Combobox & Cross-Origin Boundary Verification</title></head>
+<body><main>
+<h1>Custom ARIA Dropdowns — Verification Test</h1>
+<p>Acorn Software · New York, NY</p>
+<form id="aria-form" onsubmit="return false">
+  <div>
+    <label for="aria-city-trigger">Current location</label>
+    <div id="aria-city-trigger" role="combobox" aria-label="Current location" tabindex="0" aria-expanded="false">Select location</div>
+    <ul id="aria-city-list" role="listbox" hidden>
+      <li role="option" data-value="Sample City">Sample City</li>
+      <li role="option" data-value="Austin, TX">Austin, TX</li>
+    </ul>
+  </div>
+  <div>
+    <label for="aria-broken-trigger">Broken Custom Picker</label>
+    <div id="aria-broken-trigger" role="combobox" aria-label="Broken Custom Picker" tabindex="0" aria-expanded="false">Unchanged</div>
+    <ul id="aria-broken-list" role="listbox" hidden>
+      <li role="option" data-value="Austin, TX">Austin, TX</li>
+    </ul>
+  </div>
+  <button type="button">Submit</button>
+</form>
+<script>
+  const trigger = document.getElementById('aria-city-trigger');
+  const list = document.getElementById('aria-city-list');
+  trigger.addEventListener('click', () => {
+    list.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+  });
+  list.addEventListener('click', (e) => {
+    const opt = e.target.closest('[role="option"]');
+    if (!opt) return;
+    trigger.textContent = opt.textContent;
+    trigger.setAttribute('data-value', opt.getAttribute('data-value'));
+    trigger.setAttribute('aria-expanded', 'false');
+    list.hidden = true;
+  });
+  // Intentionally broken widget: opens listbox but never mutates trigger state on option click
+  const bTrigger = document.getElementById('aria-broken-trigger');
+  const bList = document.getElementById('aria-broken-list');
+  bTrigger.addEventListener('click', () => { bList.hidden = false; });
+</script>
+</body></html>

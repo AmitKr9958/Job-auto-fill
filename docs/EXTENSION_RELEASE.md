@@ -1,11 +1,10 @@
 # JobPilot Pro — Chrome Extension Release
 
-**Release:** AI JobPilot Pro **3.0.0** (Chrome Manifest V3, Chrome-only)  
-**Package:** `releases/ai-jobpilot-pro-v3.0.0.zip`  
-**Size:** 359,119 bytes · **15 files** · no source maps  
-**SHA-256:** `da7fd2b96bd94fc31378393d75f325d7ba6766e654dca597eb7ea899148d9395`  
-**Build:** `apps/extension` → `npm run build` (`tsc` + esbuild/vite) → `dist/` → ZIP  
-**Status:** Production candidate, loaded unpacked. Not published to the Chrome Web Store (public publishing requires explicit approval).
+**Release:** AI JobPilot Pro (Chrome Manifest V3, Chrome-only; Edge targets removed)  
+**Latest Verified Package:** `releases/ai-jobpilot-pro-v3.1.0.zip`  
+**SHA-256:** `759f385524e6e4d04f15932dd453f3951ca172de369bf5ae9d32b6891fe9e149`  
+**Build & Checks:** `apps/extension` -> `npm run build` (`tsc` + `build.mjs` / Vite) -> `node tests/unit-universal-engine.mjs` (`5/5`) -> `node tests/unit.mjs` (`9/9`) -> `node tests/run-chrome-cdp.mjs` (`19 PASS / 0 FAIL / 0 SKIPPED`, 1 `BLOCKED` without `JOBPILOT_AI_TEST_ENABLED=true`)  
+**Status:** Production hardening candidate verified unpacked in Chrome; not published to the Chrome Web Store.
 
 > The ZIP contains the built `manifest.json` at its root plus the compiled JS/HTML/icons. Extract it before loading, or load the `dist/` folder directly after a build. Do not edit the built files; rebuild from source for changes.
 

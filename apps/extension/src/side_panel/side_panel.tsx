@@ -105,8 +105,12 @@ export default function SidePanel() {
   const [profile, setProfile] = useState<any>(null);
   const [resumes, setResumes] = useState<any[]>([]);
   const [detectedJob, setDetectedJob] = useState<any>(null);
+  const [pageContext, setPageContext] = useState<any>(null);
+  const [scannedFields, setScannedFields] = useState<any[]>([]);
   const [fieldMappings, setFieldMappings] = useState<any[]>([]);
+  const [fillReport, setFillReport] = useState<any>(null);
   const [showFillModal, setShowFillModal] = useState(false);
+  const [questionText, setQuestionText] = useState<string>("");
   const [answer, setAnswer] = useState<string | null>(null);
   const [isDetecting, setIsDetecting] = useState(false);
   const [isFilling, setIsFilling] = useState(false);
@@ -119,20 +123,27 @@ export default function SidePanel() {
 
   async function loadData() {
     try {
-      const [profileData, resumesData, jobsData] = await Promise.all([
+      const [profileData, resumesData, jobsData, ctxRes] = await Promise.all([
         getProfile(),
         getResumes(),
         getStorage("jobs", []),
+        sendMessageToBackground({ type: "JOBPILOT_PAGE_CONTEXT" }).catch(() => null),
       ]);
 
       setProfile(profileData);
       setResumes(resumesData);
       setJobs(jobsData);
 
-      // Check for detected job
-      const lastJob = jobsData.find((j: any) => j.detectedAt);
-      if (lastJob) {
-        setDetectedJob(lastJob);
+      if (ctxRes?.success && ctxRes.data) {
+        setPageContext(ctxRes.data);
+        if (ctxRes.data.job) {
+          setDetectedJob(ctxRes.data.job);
+        }
+      } else {
+        const lastJob = jobsData.find((j: any) => j.detectedAt);
+        if (lastJob) {
+          setDetectedJob(lastJob);
+        }
       }
     } catch (error) {
       console.error("Failed to load data:", error);
@@ -142,46 +153,66 @@ export default function SidePanel() {
   async function detectAndMatch() {
     setIsDetecting(true);
     setStatus("identifying");
+    setFillReport(null);
     try {
-      const response = await sendMessageToBackground({
-        type: "JOBPILOT_DETECT",
+      const [detectRes, ctxRes, scanRes] = await Promise.all([
+        sendMessageToBackground({ type: "JOBPILOT_DETECT" }),
+        sendMessageToBackground({ type: "JOBPILOT_PAGE_CONTEXT" }),
+        sendMessageToBackground({ type: "JOBPILOT_SCAN_FIELDS" }),
+      ]);
+
+      if (ctxRes?.success && ctxRes.data) {
+        setPageContext(ctxRes.data);
+      }
+
+      const job = detectRes?.success && detectRes.data
+        ? detectRes.data
+        : ctxRes?.data?.job || null;
+
+      const fields: any[] = scanRes?.data?.fields || scanRes?.data || [];
+      setScannedFields(fields);
+
+      if (!job && fields.length === 0) {
+        showToast(detectRes?.message || "No job or fillable fields detected on this page", "error");
+        return;
+      }
+
+      if (job) {
+        setDetectedJob(job);
+        await sendMessageToBackground({ type: "JOBPILOT_SET_JOB", job });
+      }
+
+      const mapRes = await sendMessageToBackground({
+        type: "JOBPILOT_MAP_FIELDS",
+        fields,
+        profile,
+      });
+      const rawMappings: any[] = mapRes?.success && Array.isArray(mapRes.data) ? mapRes.data : [];
+
+      const byId = new Map(fields.map((f: any) => [f.id, f]));
+      const enriched = rawMappings.map((m: any) => {
+        const f = byId.get(m.fieldId) || {};
+        return {
+          ...m,
+          fieldName: f.label || f.ariaLabel || f.name || m.semantic,
+          sensitive: f.sensitive === true,
+          needsApproval: f.needsApproval === true,
+          approved: f.needsApproval === true ? false : m.approved !== false,
+          status: "detected",
+        };
       });
 
-      if (response?.success && response.data) {
-        setDetectedJob(response.data);
-        const job = response.data;
+      setFieldMappings(enriched);
+      setStatus("mapping");
+      if (enriched.length > 0) setShowFillModal(true);
 
-        // Detect form fields
-        const fieldsResponse = await sendMessageToBackground({
-          type: "JOBPILOT_DETECT_FIELDS",
-        });
-        const fields = fieldsResponse?.data || [];
-
-        // Map profile to fields
-        const mappings = mapProfileToFields(profile, fields);
-
-        setFieldMappings(mappings);
-        setStatus("mapping");
-        setShowFillModal(true);
-
-        // Send job data to background
-        await sendMessageToBackground({
-          type: "JOBPILOT_SET_JOB",
-          job,
-        });
-
-        // Send mappings to background
-        await sendMessageToBackground({
-          type: "JOBPILOT_SET_FIELD_MAPPINGS",
-          mappings,
-        });
-
-        // Show notification
-        const matchScore = job.matchScore?.toFixed(0) || "50";
-        showToast(`Job detected! ${matchScore}% match`, "success");
-      } else {
-        showToast(response?.message || "No job detected on this page", "error");
-      }
+      await sendMessageToBackground({ type: "JOBPILOT_SET_FIELD_MAPPINGS", mappings: enriched });
+      showToast(
+        job
+          ? `Detected ${job.title} • ${fields.length} field(s), ${enriched.length} mapped`
+          : `Scanned ${fields.length} field(s), ${enriched.length} mapped`,
+        "success",
+      );
     } catch (error) {
       showToast("Detection failed", "error");
     } finally {
@@ -189,68 +220,51 @@ export default function SidePanel() {
     }
   }
 
-  function mapProfileToFields(profile: any, fields: any[]): any[] {
-    const mappings = [];
-
-    // Map basic fields
-    const profileFields = [
-      { key: "fullName", value: profile.fullName || profile.name },
-      { key: "email", value: profile.email },
-      { key: "phone", value: profile.phone },
-      { key: "location", value: profile.location },
-      { key: "currentDesignation", value: profile.currentDesignation },
-      { key: "company", value: profile.currentCompany },
-      { key: "totalExperience", value: profile.totalExperience },
-      { key: "relevantExperience", value: profile.relevantExperience },
-      { key: "education", value: profile.education },
-      { key: "linkedInUrl", value: profile.linkedInUrl },
-      { key: "portfolio", value: profile.portfolio },
-      { key: "noticePeriod", value: profile.noticePeriod },
-      { key: "expectedSalary", value: profile.expectedSalary },
-    ];
-
-    for (const pf of profileFields) {
-      const field = fields.find((f: any) => f.name === pf.key && f.type !== "date");
-      if (field) {
-        mappings.push({ fieldId: field.id, fieldName: field.name, value: pf.value, filled: false });
-      }
-    }
-
-    // Handle date fields
-    const dateFields = fields.filter((f: any) => f.type === "date");
-    for (const df of dateFields) {
-      const existing = mappings.find((m: any) => m.fieldId === df.id);
-      if (!existing) {
-        mappings.push({ fieldId: df.id, fieldName: df.name, value: "", filled: false });
-      }
-    }
-
-    return mappings;
-  }
-
-  async function autofill() {
+  async function autofill(overwrite = false) {
     if (fieldMappings.length === 0) {
-      showToast("No fields to autofill", "error");
+      showToast("Scan fields first — no mappings ready", "error");
       return;
     }
 
     setIsFilling(true);
     setStatus("filling");
     try {
+      const approvedSensitiveIds = fieldMappings
+        .filter((m: any) => m.needsApproval && m.approved)
+        .map((m: any) => m.fieldId);
+
       const response = await sendMessageToBackground({
-        type: "JOBPILOT_AUTOFILL",
-        mappings: fieldMappings,
+        type: "JOBPILOT_UNIVERSAL_AUTOFILL",
+        mappings: fieldMappings.map((m: any) => ({
+          fieldId: m.fieldId,
+          semantic: m.semantic,
+          value: m.value,
+          approved: m.approved,
+          overwrite,
+        })),
+        overwrite,
+        allowSensitive: false,
+        allowSensitiveFields: approvedSensitiveIds,
       });
 
-      if (response?.success) {
-        setStatus("complete");
-        showToast(`Autofilled ${response.filledFields} fields`, "success");
-        // Update field statuses
+      if (response?.type === "UNIVERSAL_AUTOFILL_COMPLETE" || response?.success) {
+        const detailMap = new Map<string, any>(
+          (response.details || []).map((d: any) => [d.fieldId, d])
+        );
         setFieldMappings((prev) =>
-          prev.map((m) => ({ ...m, filled: true }))
+          prev.map((m: any) => {
+            const d = detailMap.get(m.fieldId);
+            return d ? { ...m, status: d.status, reason: d.reason } : m;
+          })
+        );
+        setFillReport(response);
+        setStatus("complete");
+        showToast(
+          `Verified ${response.verified ?? response.filled ?? 0}/${response.total ?? fieldMappings.length} fields (needs review: ${response.needsReview ?? 0})`,
+          response.failed > 0 ? "info" : "success",
         );
       } else {
-        showToast("Autofill failed", "error");
+        showToast(response?.error || "Autofill failed", "error");
         setStatus("error");
       }
     } catch (error) {
@@ -262,22 +276,22 @@ export default function SidePanel() {
   }
 
   async function generateAnswer() {
-    if (!answer) return;
+    if (!questionText.trim()) return;
 
     setStatus("filling");
     try {
       const response = await sendMessageToBackground({
         type: "JOBPILOT_ANSWER_QUESTION",
-        question: answer,
-        jobId: detectedJob?.id,
+        question: questionText.trim(),
+        jobId: detectedJob?.id || detectedJob?.jobId,
         profile,
       });
 
       if (response?.success && response.data?.answer) {
         setAnswer(response.data.answer);
-        showToast("Answer generated successfully", "success");
+        showToast("Answer generated — review before pasting", "success");
       } else {
-        showToast("Failed to generate answer", "error");
+        showToast(response?.error || "Failed to generate answer", "error");
       }
     } catch (error) {
       showToast("Failed to generate answer", "error");
@@ -373,57 +387,123 @@ export default function SidePanel() {
               </div>
             )}
           </div>
-
-          <div className="section">
-            <div className="section-header">
-              <span className="section-title-left">Autofill Actions</span>
-            </div>
-            <div style={{display: "flex", flexDirection: "column", gap: "8px"}}>
-              <button className="btn btn-success" onClick={autofill} disabled={isFilling || status === "complete"}>
-                {isFilling ? (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <div className="spinner" />
-                    Filling...
-                  </div>
-                ) : status === "complete" ? (
-                  "✓ Already autofilled"
-                ) : (
-                  "✏️ Auto-fill application form"
-                )}
-              </button>
-
-              {fieldMappings.length > 0 && fieldMappings.some((m: any) => !m.filled) && (
-                <button className="btn btn-primary" onClick={() => setShowFillModal(true)}>
-                  🔍 Review field mappings
-                </button>
-              )}
-            </div>
-          </div>
         </>
       )}
+
+      <div className="section">
+        <div className="section-header">
+          <span className="section-title-left">Universal Autofill</span>
+          {pageContext?.adapter && (
+            <span className={`badge ${
+              pageContext.adapter.supportLevel === "verified" ? "badge-success"
+                : pageContext.adapter.supportLevel === "partially_verified" ? "badge-warning" : "badge-info"
+            }`}>
+              {pageContext.adapter.label} ({pageContext.adapter.supportLevel})
+            </span>
+          )}
+        </div>
+        {(Array.isArray(pageContext?.inaccessibleFrames) ? pageContext.inaccessibleFrames.length : pageContext?.inaccessibleFrames || 0) > 0 && (
+          <div style={{ fontSize: "11px", color: "#92400e", marginBottom: "8px", background: "#fef3c7", padding: "6px 8px", borderRadius: "6px" }}>
+            ⚠ {Array.isArray(pageContext.inaccessibleFrames) ? pageContext.inaccessibleFrames.length : pageContext.inaccessibleFrames} cross-origin iframe(s) cannot be inspected directly due to browser isolation.
+          </div>
+        )}
+        <div style={{display: "flex", flexDirection: "column", gap: "8px"}}>
+          <button className="btn btn-primary" onClick={detectAndMatch} disabled={isDetecting}>
+            {isDetecting ? "Scanning DOM & Shadow DOM..." : "🔍 Scan & Map Form Fields"}
+          </button>
+          <button className="btn btn-success" onClick={() => autofill(false)} disabled={isFilling || fieldMappings.length === 0}>
+            {isFilling ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div className="spinner" />
+                Filling...
+              </div>
+            ) : (
+              "✏️ Autofill Approved Fields"
+            )}
+          </button>
+
+          {fieldMappings.length > 0 && (
+            <button className="btn btn-secondary" onClick={() => setShowFillModal(true)}>
+              🔍 Review {fieldMappings.length} Mapped Fields
+            </button>
+          )}
+        </div>
+        {fillReport && (
+          <div style={{ marginTop: "8px", fontSize: "11px", color: "#374151", background: "#f3f4f6", padding: "8px", borderRadius: "6px" }}>
+            <div><b>Verification summary:</b></div>
+            <div>Verified: {fillReport.verified ?? 0} • Needs review: {fillReport.needsReview ?? 0} • Failed: {fillReport.failed ?? 0} • Skipped: {(fillReport.skipped || []).length}</div>
+          </div>
+        )}
+        <div style={{ fontSize: "10px", color: "#6b7280", marginTop: "8px" }}>
+          Manual submit only: JobPilot never triggers final form submission automatically.
+        </div>
+      </div>
+
+      <div className="section">
+        <div className="section-header">
+          <span className="section-title-left">Screening Question AI Draft</span>
+        </div>
+        <div className="form-field">
+          <textarea
+            rows={2}
+            value={questionText}
+            onChange={(e) => setQuestionText(e.target.value)}
+            placeholder="Paste a screening question (e.g. Why do you want to join?)"
+          />
+        </div>
+        <button className="btn btn-primary" onClick={generateAnswer} disabled={!questionText.trim()}>
+          ✨ Draft Answer
+        </button>
+        {answer && (
+          <div style={{ marginTop: "8px", padding: "8px", background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: "6px", fontSize: "12px", whiteSpace: "pre-wrap" }}>
+            {answer}
+          </div>
+        )}
+      </div>
 
       {showFillModal && fieldMappings.length > 0 && (
         <div className="modal" onClick={() => setShowFillModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Review Field Mappings</h2>
+              <h2>Review Field Mappings ({scannedFields.length} scanned)</h2>
               <button onClick={() => setShowFillModal(false)}>✕</button>
             </div>
 
             <div style={{maxHeight: "50vh", overflowY: "auto"}}>
               {fieldMappings.map((m: any, idx: number) => (
-                <div key={idx} className="field-row">
-                  <span className="field-name">{m.fieldName}</span>
+                <div key={m.fieldId || idx} className="field-row" style={{ flexWrap: "wrap", borderBottom: "1px solid #f3f4f6", paddingBottom: "6px" }}>
+                  <input
+                    type="checkbox"
+                    checked={m.approved !== false}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFieldMappings((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, approved: checked } : item))
+                      );
+                    }}
+                    title={m.needsApproval ? "Sensitive field — opt in explicitly to fill" : "Approve field fill"}
+                  />
+                  <span className="field-name" style={{ flexBasis: "120px" }}>
+                    {m.fieldName} {m.needsApproval ? "🔒" : ""}
+                  </span>
                   <input
                     type="text"
-                    defaultValue={m.value}
+                    value={m.value}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFieldMappings((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, value: val } : item))
+                      );
+                    }}
                     placeholder="Enter value or leave blank"
-                    style={{marginLeft: "8px"}}
                   />
-                  <span
-                    className={`status-dot ${m.filled ? "green" : "yellow"}`}
-                    title={m.filled ? "Filled" : "Pending"}
-                  />
+                  <span className={`badge ${
+                    m.status === "verified" ? "badge-success"
+                      : m.status === "needs_review" ? "badge-warning"
+                      : m.status === "failed" ? "badge-error" : "badge-info"
+                  }`}>
+                    {m.status || "detected"}
+                  </span>
                 </div>
               ))}
             </div>
@@ -438,7 +518,7 @@ export default function SidePanel() {
               </button>
               <button
                 className="btn btn-success"
-                onClick={autofill}
+                onClick={() => autofill(true)}
                 disabled={isFilling || fieldMappings.every((m: any) => !m.value)}
               >
                 {isFilling ? (
@@ -447,7 +527,7 @@ export default function SidePanel() {
                     Filling...
                   </div>
                 ) : (
-                  "✓ Autofill Form"
+                  "✓ Fill Approved Fields"
                 )}
               </button>
             </div>

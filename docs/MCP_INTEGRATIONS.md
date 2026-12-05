@@ -1,79 +1,29 @@
-# MCP and tool integrations
+# MCP and Tool Integrations — JobPilot Pro
 
-## Status at audit time
+**Verified on:** 2026-12-05
+**Environment:** Google Antigravity Agent on Windows (`C:\Users\amitk\jobpilot-pro`)
+**Config inspected:** `C:\Users\amitk\.gemini\config\mcp_config.json` (currently empty, 0 bytes); `.agents/mcp_config.json` (not present in workspace)
 
-The audit used direct, verified tools rather than pretending an MCP server was
-connected. This is the honest status of the DSH profile at the time of the run.
+## Integration Matrix
 
-| Integration | Official source | Status | What was actually used |
+| Integration | Official Source | Antigravity Marketplace / MCP Status | What Was Verified & Used Instead |
 |---|---|---|---|
-| GitHub MCP | github/github-mcp-server | **Not installed** | Public GitHub REST API (`api.github.com`) and `git ls-remote`/`git fetch`. No GitHub token was available; `gh` on PATH is an unrelated npm package and crashes. |
-| Vercel integration/MCP | vercel.com/docs | **Not installed / blocked** | No Vercel CLI login, token, or `.vercel` project link. `jobpilot-pro.vercel.app` was discovered to be a different app. |
-| Render MCP | mcp.render.com/mcp | **Not installed / blocked** | No Render API key/OAuth. Staging health was verified over HTTPS. |
-| Neon integration/MCP | neon.com/docs | **Not installed / blocked** | No Neon token/OAuth. Local PostgreSQL and a disposable migration database were used. |
-| Playwright MCP | playwright.dev/docs/getting-started-mcp | **Not installed** | Playwright 1.65.1 Node API was used directly for the 14-step Chrome E2E. |
-| Chrome DevTools MCP | ChromeDevTools/chrome-devtools-mcp | **Not installed** | Chrome DevTools Protocol over `--remote-debugging-port` was used directly to drive Chrome, inspect targets and run the extension suite. |
-| Context7 MCP | mcp.context7.com/mcp | **Not installed** | Documentation was checked against installed versions and official pages fetched during the audit. |
+| **GitHub MCP** | `github/github-mcp-server` | **Not configured** (no GitHub PAT in environment; `gh` on PATH is an unrelated npm package `gh@2.8.9`) | `git` CLI + public GitHub REST API (`https://api.github.com/repos/AmitKr9958/Job-auto-fill`, actions/runs, pulls) |
+| **Vercel** | `vercel.com/docs` | **Available in Marketplace** (`antigravity-plugins-partners/plugin/vercel-plugin`), **not installed / no token** | No `.vercel` link or `VERCEL_TOKEN`; probed `jobpilot-pro.vercel.app` and confirmed it belongs to a different Next.js app (`safeintel.net`) |
+| **Render MCP** | `render.com/docs/mcp-server` | **Not installed / no API key** | Direct HTTPS verification of `https://jobpilot-pro-api-staging.onrender.com/api/v1/health` and `/api/v1/version` (`srv-dc9ea4rm8hqs7394h6gg`) |
+| **Neon** | `neon.com/docs` | **Not installed / no API key** | Staging DB writes verified indirectly via Render `/api/v1/health`; full Postgres 17 integration & migration tests executed locally |
+| **Playwright MCP** | `playwright.dev/docs/getting-started-mcp` | **Not configured in `mcp_config.json`** | Local Playwright Node API + Antigravity built-in **Browser Subagent** for live Chrome verification |
+| **Chrome DevTools MCP** | `ChromeDevTools/chrome-devtools-mcp` | **Available in Marketplace** (`antigravity-plugins-official/plugin/chrome-devtools-plugin`), **not installed** | Chrome CDP (`--remote-debugging-port`) + Antigravity built-in **Browser Subagent** |
+| **Context7 MCP** | `context7.com/docs/installation` | **Available in Marketplace** (`antigravity-plugins-partners/plugin/context7`), **not installed** | Direct web search (`search_web`) against official docs + installed package versions |
 
-No unknown package, install script, or third-party MCP server was executed. No
-filesystem MCP was given access to the whole computer.
+## Permission & Safety Notes
 
-## Why the four account integrations were not installed
+1. `C:\Users\amitk\.gemini\config\mcp_config.json` was **not overwritten**; no unverified third-party MCP servers were added.
+2. No plugin accounts are currently signed in (`list_plugin_accounts`: none).
+3. Account-backed MCP integrations (GitHub PAT, Vercel OAuth, Render OAuth, Neon OAuth) require owner authorization in the Antigravity Plugins Manager or secure MCP config — never via chat secrets.
 
-They require an OAuth grant or a token tied to the owner’s GitHub, Vercel,
-Render and Neon accounts. Those credentials were not present in the environment,
-and the audit rules forbid asking for a secret in chat. Installing them without
-authorization would be a false claim.
+## Recommended Marketplace Plugins (User-Installable via Card)
 
-## Exact owner steps to enable them
-
-### GitHub
-
-1. Create a fine-grained PAT for `AmitKr9958/Job-auto-fill` only:
-   Contents read/write, Pull requests read/write, Actions read, Checks read.
-2. Store it in the DSH credential store or the MCP server’s secure configuration.
-3. Configure the official GitHub MCP server with that credential.
-4. Verify a read-only call (repository metadata) before any write.
-
-### Vercel
-
-1. Sign in to the team `team_8FwZlJizSj5Nt1XjVsKGOncY`.
-2. Authorize the official Vercel integration/MCP via OAuth, or create a scoped
-   token in account settings.
-3. Confirm whether a project for this repository exists. The existing
-   `jobpilot-pro.vercel.app` is not it.
-4. Import `AmitKr9958/Job-auto-fill`, root `frontend`, Next.js, Node 22.
-5. Add only `NEXT_PUBLIC_API_URL` as a public variable.
-6. Deploy a preview and record its URL before promotion.
-
-### Render
-
-1. Sign in to workspace `tea-daaqqie7bikc73flqap0`.
-2. Authorize the Render MCP/OAuth (`https://mcp.render.com/mcp`).
-3. Confirm service `srv-dc9ea4rm8hqs7394h6gg` tracks
-   `feature/production-hardening` and has auto-deploy enabled.
-4. Verify the environment variable **names** and that no value is localhost.
-5. Do not create a second production service.
-
-### Neon
-
-1. Sign in to the Neon account that owns project `winter-night-83891124`.
-2. Authorize the Neon integration/MCP.
-3. Identify which branch is staging and which is production.
-4. Verify the current Alembic revision and create a backup branch before any
-   migration.
-5. Use least-privilege credentials.
-
-## Safe local MCP additions (optional)
-
-If desired later, add these as configuration-only DSH MCP bundles:
-
-- **Playwright MCP**: `npx @playwright/mcp@latest` (stdio), restricted to the
-  project; useful for future scripted UI checks.
-- **Chrome DevTools MCP**: `npx -y chrome-devtools-mcp@latest`, using a dedicated
-  test profile, never the user’s daily browser profile.
-- **Context7 MCP**: `https://mcp.context7.com/mcp` (streamable HTTP), for current
-  library documentation.
-
-Pin versions and review the package before installation. Do not grant
-filesystem access outside this repository.
+- `antigravity-plugins-partners/plugin/vercel-plugin` — Official Vercel MCP & skills for creating/linking the frontend project under `team_8FwZlJizSj5Nt1XjVsKGOncY`.
+- `antigravity-plugins-official/plugin/chrome-devtools-plugin` — Official Chrome DevTools MCP for live browser debugging.
+- `antigravity-plugins-partners/plugin/context7` — Up-to-date library docs (Next.js 16, FastAPI, Pydantic 2, SQLAlchemy 2, MV3).
