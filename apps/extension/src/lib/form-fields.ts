@@ -5,6 +5,8 @@
  * dispatches input/change events so the page's own validation can run.
  */
 
+import { isSensitiveField } from "./field-classifier";
+
 export interface FormField {
   id: string;
   name: string;
@@ -162,6 +164,24 @@ export function applyFieldMappings(mappings: FieldMapping[], root: ParentNode = 
     }
     const value = String(mapping.value ?? "");
     const type = (el.getAttribute("type") || el.tagName.toLowerCase()).toLowerCase();
+    const labelText = el.id
+      ? el.ownerDocument?.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || ""
+      : el.closest("label")?.textContent || "";
+    const sensitive =
+      type === "password" ||
+      isSensitiveField({
+        type,
+        name: el.getAttribute("name") || "",
+        id: el.getAttribute("id") || "",
+        label: labelText,
+        ariaLabel: el.getAttribute("aria-label") || "",
+        placeholder: el.getAttribute("placeholder") || "",
+        nearbyText: el.closest("div,fieldset,li")?.textContent?.slice(0, 200) || "",
+      });
+    if (sensitive && (mapping as any).approved !== true) {
+      skipped.push(`${mapping.fieldId}:sensitive-requires-authorization`);
+      continue;
+    }
 
     try {
       if (el.tagName.toLowerCase() === "textarea" || ["text", "email", "tel", "number", "search", "url", "date", "month"].includes(type)) {

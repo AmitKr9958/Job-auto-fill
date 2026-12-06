@@ -30,9 +30,9 @@ See also:
 
 ## 2. Hosted Free-Tier Providers (Opt-In Only)
 
-- Hosted providers (Gemini API free tier, OpenRouter `:free` models, Groq free tier) are **never active unless explicitly configured** in backend environment variables (Render) or enabled by user opt-in (`allowPaid: false` enforced by default in the extension).
-- **Strict Free-Model Guard:** OpenRouter destinations in `backend/app/services/ai_providers.py` (`is_trusted_destination`) and `apps/extension/src/lib/ai-router.ts` reject any OpenRouter model ID that does not end with `:free`.
-- **No Silent Mock/Paid Fallback:** If no live provider is reachable, endpoints honestly report degraded/unavailable (`503` on `/api/v1/ai/test`) or label deterministic fallbacks with `provider="template"`.
+- Hosted providers (Gemini API free tier, OpenRouter `:free` models, Groq free tier) are **never active unless explicitly configured** in backend environment variables (Render) or enabled by explicit user opt-in (`hosted_consent=true` on backend AI endpoints `/api/v1/resumes/{id}/optimize`, `/api/v1/cover-letters/{id}/generate`, `/api/v1/screening/{id}/draft-answers`, and `/api/v1/ai/chat/completions`, plus `allowPaid: false` enforced in the Chrome extension). Calling a hosted backend provider without `hosted_consent=true` returns HTTP `403`.
+- **Strict Free-Model Guard:** OpenRouter destinations in `backend/app/services/ai_providers.py` and `apps/extension/src/lib/ai-router.ts` reject any OpenRouter model ID that does not end with `:free`.
+- **No Silent Mock/Paid Fallback:** If no live provider is reachable, endpoints honestly report degraded/unavailable (`503` on `/api/v1/ai/test`) or label deterministic fallbacks cleanly (`[Template draft — AI provider unavailable; customize before use]` / `provider="template"` with zero fabricated metrics or claims).
 
 ---
 

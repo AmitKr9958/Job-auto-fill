@@ -50,14 +50,13 @@ Never point production domains, production Neon, or production environment varia
 
 | Setting | Value |
 |---|---|
-| Root directory | `backend` |
-| Build command | `pip install -r requirements.txt` (or the repo's documented install command) |
-| Start command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| Service type | Docker (`render.yaml`: `dockerfilePath: ./backend/Dockerfile`, `dockerContext: .`) |
+| Entrypoint | `alembic -c /app/alembic.ini upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000` |
 | Health check | `/api/v1/health` (expect `200`, `database: ok`) |
-| Version check | `/api/v1/version` (commit/env) |
-| Auto-deploy | Off until the first smoke passes; then enable for the branch |
-| Region/plan | Use the existing workspace's region; free/spare instances may sleep (cold start) |
-| CORS | Exact staging frontend origins only; no wildcard with credentials |
+| Version check | `/api/v1/version` (commit SHA without internal environment/service IDs) |
+| Persistent storage caveat | Mount persistent disk at `/app/data/artifacts` if uploaded `.enc` resumes must survive container restarts/redeploys |
+| Region/plan | Free/spare tier may sleep (`cold start`); not an always-on SLA |
+| CORS | Exact staging frontend origins only (`BACKEND_CORS_ORIGINS` JSON array); no wildcard with credentials |
 
 ### 3.2 Environment variables (names; values belong in the secret store)
 
@@ -104,7 +103,7 @@ Create a **new** Vercel project for this repository. Do not use or overwrite `jo
 | Build command | `npm run build` |
 | Output | `.next` (default) |
 | Install | `npm ci` (locked lockfile) |
-| Environment variable | `NEXT_PUBLIC_API_URL=https://<staging-backend-host>/api/v1` (no trailing slash; verify the backend prefix) |
+| Environment variable | `NEXT_PUBLIC_API_URL=https://<staging-backend-host>` (root origin ONLY — no `/api/v1` suffix, no trailing slash; `api.ts` appends `/api/v1/...`) |
 | Node | The repo's supported version (CI uses 22) |
 | Deployment | Preview/staging branch first; do not promote to production without approval |
 
@@ -157,7 +156,7 @@ Record actual results in `docs/PRACTICAL_USER_ACCEPTANCE_TEST.md`. A missing/blo
 
 ## 7. Current blocker / exact manual action
 
-- **Render:** the known host is unreachable (`000`). If the service exists under a different URL, open the Render dashboard, confirm the service/branch/root/start command/env, and redeploy. If it does not exist, create a new web service from the repository with the settings in §3. Do not use a production database or production secrets.
+- **Render (`srv-dc9ea4rm8hqs7394h6gg`):** After serving pre-push commit `ea9eae97dd06ca7c24418f91d9de07494e1023a5`, `https://jobpilot-pro-api-staging.onrender.com/api/v1/health` timed out with 0 bytes across repeated probes on 2026-12-06 (operator dashboard/API access required). In Render Dashboard for `srv-dc9ea4rm8hqs7394h6gg`, verify `SECRET_KEY`, `RESUME_ENCRYPTION_KEY`, `OAUTH_ENCRYPTION_KEY` (>= 32 chars each, all distinct), `DATABASE_URL` (Neon staging branch), and `BACKEND_CORS_ORIGINS`, inspect deploy/boot logs, sync `feature/production-hardening`, and re-verify `/api/v1/health` + `/api/v1/version`.
 - **Vercel:** `jobpilot-pro.vercel.app` is another app. Create a new project with the settings in §4. Do not overwrite the existing app.
 - **Access:** if you have dashboard access, complete the deployment manually; if you can provide a safe deploy integration/URL, the remaining work is deployment, not code. Do not paste secrets into this conversation.
 - **After deployment:** update `docs/STAGING_ENVIRONMENT.md` with the verified URL/commit and rerun §5. Then run the practical acceptance test and promote only with explicit approval.

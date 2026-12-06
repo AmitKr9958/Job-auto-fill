@@ -2,7 +2,7 @@
 
 **Repository:** `C:/Users/amitk/jobpilot-pro` (`https://github.com/AmitKr9958/Job-auto-fill`)  
 **Branch:** `feature/production-hardening`  
-**Audit date:** 2026-12-05 (IST)  
+**Audit date:** 2026-12-06 (IST)  
 **Scope:** Backend API (FastAPI + PostgreSQL 17), Next.js 16.5 Web Frontend, Chrome MV3 Extension (manifest `3.0.0`, package `v3.1.0`), Local Ollama & Companion Bridge (`127.0.0.1:11434` / `11435`), CI/CD Workflows, Staging Infrastructure.
 
 > Every PASS below is backed by direct command/test execution on the hardened working tree. Unverified or external deployment prerequisites remain explicitly marked **BLOCKED** or **PENDING REDEPLOY**.
@@ -13,22 +13,24 @@
 
 | Area | Status | Evidence |
 |---|---|---|
-| Backend + PostgreSQL acceptance suite | **PASS** | `139 passed, 4 skipped, 2 warnings in 103.97s` (`RUN_POSTGRES_TESTS=1` against PostgreSQL 17; 4 skipped = optional Redis integration tests when local Redis is absent) |
+| Backend + PostgreSQL acceptance suite | **PASS (4 skipped Redis)** | `141 passed, 4 skipped, 2 warnings in 137.73s` (`RUN_POSTGRES_TESTS=1` against PostgreSQL 17 `127.0.0.1:5432/jobpilot_test`; 4 skipped = optional Redis integration tests when local Redis server is absent) |
 | Production secret/encryption fail-closed guard | **PASS** | Importing `app.main` in `ENVIRONMENT=production` without `RESUME_ENCRYPTION_KEY` fails closed with `EncryptionConfigError` (`EXIT=1`) |
 | Alembic PostgreSQL migrations | **PASS (head + downgrade test)** | `upgrade head` -> `a1b2c3d4e5f6` -> `downgrade f4b8d2e6c910` -> `upgrade head` on disposable `jobpilot_mig_test` (`f4b8d2e6c910` intentionally blocks downgrade below itself to protect per-user `saved_jobs`) |
 | Frontend typecheck & production build | **PASS** | `tsc.cmd --noEmit` clean; `next build` (`NEXT_PUBLIC_API_URL=https://jobpilot-pro-api-staging.onrender.com`) builds `11/11` pages cleanly; `LOCALHOST_API_HITS=0` in `.next/static` |
 | Frontend build fail-closed guard | **PASS** | Missing or loopback `NEXT_PUBLIC_API_URL` without `ALLOW_INSECURE_LOCAL_API=true` exits `1` during production build |
-| Browser Playwright UI E2E | **PASS** | Authenticated & unauthenticated redirect (`?next=%2Fjobs` with zero pre-login 401s), `/signup`, `/overview`, `/resume` upload + `/sections` + verified `JPR1` encrypted `.enc` file on disk, `/jobs`, `/applications`, `/settings`, `/login`; `0` unexpected browser/HTTP errors (`errorsIgnoredCompanion: 1` when Companion `:11435` stopped) |
-| Chrome MV3 extension build & tests | **PASS** | Chrome-only (`launch_edge_cdp.sh` removed, manifest `3.0.0`); `npm.cmd run build` clean; `unit-universal-engine.mjs` `5/5`; `unit.mjs` `9/9`; `run-chrome-cdp.mjs` `19 PASS / 0 FAIL / 0 SKIPPED / 1 BLOCKED` (Screening AI opt-in env unset) |
-| Chrome extension package | **PASS** | `releases/ai-jobpilot-pro-v3.1.0.zip` (manifest `3.0.0`, `releases/ai-jobpilot-pro-v3.1.0.zip.sha256`: `759f385524e6e4d04f15932dd453f3951ca172de369bf5ae9d32b6891fe9e149`) |
-| Local Ollama & Companion security | **PASS** | Companion `/health` `200`, unauthenticated `/v1/chat/completions` `401`, disallowed `Origin: https://evil.example` `403`, authorized `qwen3.5:0.8b` `200` (`COMPANION_OK`) |
-| Dependency & secret hygiene scans | **PASS** | `pip-audit` 0 vulns; `frontend` & `extension` `npm audit --audit-level=high` 0 vulns; static secret scan 0 hits |
-| Render staging (`srv-dc9ea4rm8hqs7394h6gg`) | **LIVE (PRE-PUSH) / PENDING KEY SYNC & DEPLOY** | Live check returned `200` on `/api/v1/health` (`database: ok`) and `/api/v1/version` (`commit: ea9eae97dd06ca7c24418f91d9de07494e1023a5`). Deploying `feature/production-hardening` requires `RESUME_ENCRYPTION_KEY` & `OAUTH_ENCRYPTION_KEY` in Render env (defined with `generateValue: true` in `render.yaml`) |
-| Vercel staging (`job-auto-fill-frontend`) | **ENV CONFIGURED / PENDING PREVIEW DEPLOY** | Project `prj_8yqrIgiaoXmZelayiblX5VZ0j2sH` configured with `NEXT_PUBLIC_API_URL=https://jobpilot-pro-api-staging.onrender.com` for preview branch `feature/production-hardening`. **Untouched by policy:** `jobpilot-pro.vercel.app` (unrelated app) |
+| Browser Playwright UI E2E | **PASS** | Local Next.js `next start` + FastAPI + Postgres + Companion: `deep_link_redirect` (`?next=%2Fjobs` with zero pre-login 401s), `signup`, `resume_upload_sections_download` + verified `JPR1` encrypted `.enc` file on disk, `profile_save`, `jobs_match_ai` (save/unsave/resave, Match, Orion Assistant, Cover letter), `applications_workflow` (Screening -> Mark reviewed -> Record submission -> Applied), `mobile_390x844` (`horizontalOverflow: false`), `relogin_persistence`, `cross_user_isolation` (`404`), `session_expired_notice` (`?reason=expired&next=%2Foverview`) |
+| Live APScheduler cron execution | **PASS** | `SCHEDULER_ENABLED=true` against PostgreSQL `jobpilot_mig_test`: bad cron/tz/type `422`, non-admin `403`, cross-user run `404`, and real autonomous `* * * * *` scheduled job runs at `15:29:00` & `15:30:00` (`status: "succeeded"`) |
+| Chrome MV3 extension build & tests | **PASS (1 blocked)** | Chrome-only (`launch_edge_cdp.sh` removed, manifest `3.0.0`); `npm.cmd run build` clean; `unit-universal-engine.mjs` `5/5`; `unit.mjs` `9/9`; `run-chrome-cdp.mjs` `19 PASS | 0 FAIL | 1 BLOCKED | 0 SKIPPED` (Screening AI opt-in env unset) |
+| Chrome extension package | **PASS** | `releases/ai-jobpilot-pro-v3.1.0.zip` (`362,972` bytes, manifest `3.0.0`, 15 files, 0 `.map`, SHA-256 `03d799a952c31ccce93019b1d29bfbbf62dd65feb1084192fb31dc54e546389c`) |
+| Local Ollama & Companion security | **PASS** | Companion `/health` (`ok: true, ollama_reachable: true, models_count: 6`), unauthenticated `401`, disallowed `Origin: https://evil.example` `403`, disallowed model `400`, authorized `qwen3.5:0.8b` `200`; `/api/v1/ai/analyze-job` (`provider: "ollama"`) & `/skills-gap` `200` |
+| Dependency & secret hygiene scans | **PASS** | `pip-audit` `0` vulns (`EXIT=0`); `frontend` & `apps/extension` `npm audit --audit-level=high` `0` vulns |
+| Render staging (`srv-dc9ea4rm8hqs7394h6gg`) | **BLOCKED (TIMEOUT)** | Probing `https://jobpilot-pro-api-staging.onrender.com/api/v1/health` & `/version` timed out returning `0` bytes (`curl exit 28` over `110s` on `2026-12-06`; previously served `ea9eae97dd06ca7c24418f91d9de07494e1023a5` on `2026-12-05T17:44:05Z`). No Render API/CLI access locally; requires Render dashboard inspection + `SECRET_KEY`, `RESUME_ENCRYPTION_KEY`, `OAUTH_ENCRYPTION_KEY` sync |
+| Vercel staging (`job-auto-fill-frontend`) | **READY (UI 200)** | Project `prj_8yqrIgiaoXmZelayiblX5VZ0j2sH` preview `dpl_C2ioAivewXMq9oXEtmbTXPr5WjwD` (`416de40`) `READY`, HTTP `200`, `NEXT_PUBLIC_API_URL=https://jobpilot-pro-api-staging.onrender.com`, `ssoProtection.enabled=true`. **Untouched by policy:** `jobpilot-pro.vercel.app` |
 
 **Release Readiness Assessment:**  
 - **Code & Local Verification:** **READY FOR FEATURE-BRANCH PUSH & STAGING SYNC.**  
-- **Production Promotion / Merge to `main`:** **HOLD FOR HUMAN APPROVAL** (requires operator Render env key check/redeploy, Vercel preview verification post-push, and explicit production approval).
+- **Live Staging Verdict:** **STAGING ACCEPTANCE BLOCKED** (Render staging unresponsive; full staging E2E waits on operator Render recovery & redeploy).  
+- **Production Promotion / Merge to `main`:** **HOLD FOR HUMAN APPROVAL** (strictly blocked until Render staging is unblocked, verified live against Vercel preview, and explicitly approved).
 
 ---
 

@@ -1,8 +1,8 @@
 # JobPilot Pro — Chrome Extension Release
 
 **Release:** AI JobPilot Pro (Chrome Manifest V3, Chrome-only; Edge targets removed)  
-**Latest Verified Package:** `releases/ai-jobpilot-pro-v3.1.0.zip`  
-**SHA-256:** `759f385524e6e4d04f15932dd453f3951ca172de369bf5ae9d32b6891fe9e149`  
+**Latest Verified Package:** `releases/ai-jobpilot-pro-v3.1.0.zip` (362,972 bytes; manifest version `3.0.0`)  
+**SHA-256:** `03d799a952c31ccce93019b1d29bfbbf62dd65feb1084192fb31dc54e546389c`  
 **Build & Checks:** `apps/extension` -> `npm run build` (`tsc` + `build.mjs` / Vite) -> `node tests/unit-universal-engine.mjs` (`5/5`) -> `node tests/unit.mjs` (`9/9`) -> `node tests/run-chrome-cdp.mjs` (`19 PASS / 0 FAIL / 0 SKIPPED`, 1 `BLOCKED` without `JOBPILOT_AI_TEST_ENABLED=true`)  
 **Status:** Production hardening candidate verified unpacked in Chrome; not published to the Chrome Web Store.
 
@@ -22,7 +22,7 @@
 
 ## 2. Install (Chrome, unpacked — recommended for a release candidate)
 
-1. Unzip `ai-jobpilot-pro-v3.0.0.zip` to a local folder (for example `C:\Users\<you>\AiJobPilotPro-v3.0.0`). The folder must contain `manifest.json` at its root.
+1. Unzip `ai-jobpilot-pro-v3.1.0.zip` to a local folder (for example `C:\Users\<you>\AiJobPilotPro-v3.1.0`). The folder must contain `manifest.json` at its root.
 2. Open Chrome and go to `chrome://extensions`.
 3. Turn on **Developer mode** (top right).
 4. Click **Load unpacked** and select the extracted folder (the one containing `manifest.json`).
@@ -35,10 +35,10 @@
 
 ```powershell
 # Windows PowerShell
-Get-FileHash .\ai-jobpilot-pro-v3.0.0.zip -Algorithm SHA256
+Get-FileHash .\releases\ai-jobpilot-pro-v3.1.0.zip -Algorithm SHA256
 ```
 
-Compare with `da7fd2b96bd94fc31378393d75f325d7ba6766e654dca597eb7ea899148d9395`. The ZIP should contain `manifest.json`, `background.js`, `content.js`, `popup.html/js`, `side_panel.html/js`, `ai-settings.html/js`, `dashboard.html/js`, and `icons/*`; it should not contain `.map` source maps or secrets.
+Compare with `03d799a952c31ccce93019b1d29bfbbf62dd65feb1084192fb31dc54e546389c` (or [ai-jobpilot-pro-v3.1.0.zip.sha256](file:///C:/Users/amitk/jobpilot-pro/releases/ai-jobpilot-pro-v3.1.0.zip.sha256)). The ZIP should contain `manifest.json` (version `3.0.0`), `background.js`, `content.js`, `popup.html/js`, `side_panel.html/js`, `ai-settings.html/js`, `dashboard.html/js`, and `icons/*`; it should not contain `.map` source maps or secrets.
 
 ---
 

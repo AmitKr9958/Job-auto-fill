@@ -72,14 +72,14 @@ def auth_capabilities():
 @router.post("/register", response_model=schemas.Token, status_code=status.HTTP_201_CREATED)
 def register(request: Request, payload: schemas.UserCreate, db: Session = Depends(get_db)):
     ip = _client_ip(request)
-    if rate_limit.is_limited(payload.email, ip):
+    if rate_limit.is_limited(payload.email, ip, scope="register"):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many registration attempts. Try again shortly.",
             headers={"Retry-After": "300"},
         )
     if services.user.get_by_email(db, payload.email):
-        rate_limit.record_failure(payload.email, ip)
+        rate_limit.record_failure(payload.email, ip, scope="register")
         raise HTTPException(status_code=409, detail="Email already registered")
     verify_required = _email_verification_enforced(strict=True)
     try:
@@ -122,7 +122,7 @@ def login(
 ):
     email = form_data.username.strip().lower()
     ip = _client_ip(request)
-    if rate_limit.is_limited(email, ip):
+    if rate_limit.is_limited(email, ip, scope="login"):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many sign-in attempts. Try again in a few minutes.",
@@ -131,7 +131,7 @@ def login(
 
     user = services.user.authenticate(db, email, form_data.password)
     if not user or not user.is_active:
-        rate_limit.record_failure(email, ip)
+        rate_limit.record_failure(email, ip, scope="login")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -140,7 +140,7 @@ def login(
     if not user.is_email_verified:
         raise HTTPException(status_code=403, detail="Email not verified")
 
-    rate_limit.clear_failures(email, ip)
+    rate_limit.clear_failures(email, ip, scope="login")
     user.login_at = datetime.now(timezone.utc)
     user.login_count = (user.login_count or 0) + 1
     db.commit()
@@ -182,19 +182,19 @@ def change_password(
     """Verify the current password, update to the new hash, and rotate the session token."""
     user = current["user"]
     ip = _client_ip(request)
-    if rate_limit.is_limited(user.email, ip):
+    if rate_limit.is_limited(user.email, ip, scope="change-password"):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many password attempts. Try again shortly.",
             headers={"Retry-After": "300"},
         )
     if not security.verify_password(payload.current_password, user.password_hash):
-        rate_limit.record_failure(user.email, ip)
+        rate_limit.record_failure(user.email, ip, scope="change-password")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
         )
-    rate_limit.clear_failures(user.email, ip)
+    rate_limit.clear_failures(user.email, ip, scope="change-password")
     if payload.current_password == payload.new_password:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -231,13 +231,13 @@ def forgot_password(
             detail="Password reset email is not configured on this server.",
         )
     ip = _client_ip(request)
-    if rate_limit.is_limited(payload.email, ip):
+    if rate_limit.is_limited(payload.email, ip, scope="forgot-password"):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many reset requests. Try again shortly.",
             headers={"Retry-After": "300"},
         )
-    rate_limit.record_failure(payload.email, ip)
+    rate_limit.record_failure(payload.email, ip, scope="forgot-password")
     user = services.user.get_by_email(db, payload.email)
     if user and user.is_active:
         reset_tok = security.create_purpose_token(user.id, "password_reset")
@@ -266,7 +266,8 @@ def reset_password(
 ):
     """Complete a password reset using a signed single-use reset token."""
     ip = _client_ip(request)
-    if rate_limit.is_limited("reset-password", ip):
+    reset_rl_key = f"ip:{ip}"
+    if rate_limit.is_limited(reset_rl_key, ip, scope="reset-password"):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many reset attempts. Try again shortly.",
@@ -274,7 +275,7 @@ def reset_password(
         )
     decoded = security.decode_token(payload.token, expected_type="password_reset")
     if decoded is None or dependency.is_jti_revoked(db, decoded.jti):
-        rate_limit.record_failure("reset-password", ip)
+        rate_limit.record_failure(reset_rl_key, ip, scope="reset-password")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid, expired, or already-used reset token",
@@ -296,6 +297,7 @@ def reset_password(
         raise HTTPException(status_code=400, detail="Invalid, expired, or already-used reset token")
     user.password_hash = security.hash_password(payload.new_password)
     db.commit()
+    rate_limit.clear_failures(reset_rl_key, ip, scope="reset-password")
     return {"reset": True}
 
 
@@ -312,14 +314,14 @@ def request_email_verification(
             detail="Email verification delivery is not configured on this server.",
         )
     ip = _client_ip(request)
-    target_key = payload.email if payload else "verify-email"
-    if rate_limit.is_limited(target_key, ip):
+    target_key = payload.email if payload else f"ip:{ip}"
+    if rate_limit.is_limited(target_key, ip, scope="verify-email"):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many verification requests. Try again shortly.",
             headers={"Retry-After": "300"},
         )
-    rate_limit.record_failure(target_key, ip)
+    rate_limit.record_failure(target_key, ip, scope="verify-email")
     user = None
     if payload is not None:
         user = services.user.get_by_email(db, payload.email)

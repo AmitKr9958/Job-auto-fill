@@ -54,8 +54,12 @@ function assertSafeBackendUrl(rawUrl: string): string {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   console.log("[JobPilot Pro] Message received:", message.type);
 
-  // User-controlled AI configuration — additive, no v1 behaviour changed.
+  // User-controlled AI configuration — privileged to extension UI origins only.
   if (isAIConfigMessage(message.type)) {
+    if (!isExtensionUiSender(sender)) {
+      sendResponse({ ok: false, success: false, error: "Forbidden: AI configuration requires extension UI origin." });
+      return true;
+    }
     handleAIConfigMessage(message, sendResponse);
     return true;
   }
@@ -708,6 +712,7 @@ async function handleAIDiscoverModels(message: any, sendResponse: (response: any
         // Read backend URL from chrome.storage.local (unified configuration key)
         const gateway: any = await new Promise((resolve) => chrome.storage.local.get(["backendUrl", "ai_backend_url"], resolve));
         const backendUrl = String(gateway?.ai_backend_url || gateway?.backendUrl || "http://localhost:8000").replace(/\/+$/, "");
+        assertSafeBackendUrl(backendUrl);
         const sessionToken = await getCredential("backend_session");
       if (!sessionToken) throw new Error("Connect your backend session in AI Settings before discovering Ollama models.");
       const response = await fetch(`${backendUrl}/api/v1/ai/models`, {

@@ -65,7 +65,10 @@ export function getStoredUser(): SessionUser | null {
   }
 }
 
+let pendingExpiredRedirect = false;
+
 export function storeSession(token: string, user: SessionUser): void {
+  pendingExpiredRedirect = false;
   window.sessionStorage.setItem(TOKEN_KEY, token);
   window.sessionStorage.setItem(USER_KEY, JSON.stringify(user));
 }
@@ -74,6 +77,10 @@ export function clearSession(): void {
   if (typeof window === "undefined") return;
   window.sessionStorage.removeItem(TOKEN_KEY);
   window.sessionStorage.removeItem(USER_KEY);
+}
+
+export function resetExpiredRedirect(): void {
+  pendingExpiredRedirect = false;
 }
 
 async function parseError(response: Response): Promise<string> {
@@ -132,7 +139,8 @@ export async function api<T>(
   }
 
   if (response.status === 401 && !path.startsWith("/api/v1/auth/login")) {
-    const hadToken = Boolean(getToken());
+    const hadToken = Boolean(getToken()) || pendingExpiredRedirect;
+    if (hadToken) pendingExpiredRedirect = true;
     clearSession();
     window.dispatchEvent(new CustomEvent("jobpilot:unauthorized", { detail: { hadToken } }));
   }
@@ -178,7 +186,8 @@ export async function downloadAuthenticatedFile(
   }
 
   if (response.status === 401) {
-    const hadToken = Boolean(getToken());
+    const hadToken = Boolean(getToken()) || pendingExpiredRedirect;
+    if (hadToken) pendingExpiredRedirect = true;
     clearSession();
     window.dispatchEvent(new CustomEvent("jobpilot:unauthorized", { detail: { hadToken } }));
   }

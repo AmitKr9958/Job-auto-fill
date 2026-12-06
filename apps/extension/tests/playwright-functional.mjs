@@ -45,25 +45,47 @@ try {
   process.exit(2);
 }
 
-const logTxt = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '';
-let EXT_ID =
-  process.env.JOBPILOT_EXT_ID ||
-  logTxt.match(/chrome-extension:\/\/([a-p]{32})\/background\.js/)?.[1] ||
-  null;
-for (let attempt = 0; !EXT_ID && attempt < 20; attempt++) {
-  const worker = ctx.serviceWorkers?.().find((item) => item.url().startsWith('chrome-extension://'));
-  if (worker) EXT_ID = worker.url().match(/chrome-extension:\/\/([a-p]{32})\//)?.[1] || null;
-  if (!EXT_ID) {
-    try {
-      const targets = await fetch(`${CDP_URL}/json/list`).then((response) => response.json());
-      const target = targets.find((item) => item.type === 'service_worker' && item.url?.startsWith('chrome-extension://'));
-      if (target) EXT_ID = target.url.match(/chrome-extension:\/\/([a-p]{32})\//)?.[1] || null;
-    } catch { /* CDP target list may not be ready yet. */ }
+let logTxt = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '';
+let EXT_ID = process.env.JOBPILOT_EXT_ID || null;
+
+async function isJobPilotExtension(candId) {
+  let probe = null;
+  try {
+    probe = await ctx.newPage();
+    await probe.goto(`chrome-extension://${candId}/manifest.json`, { waitUntil: 'domcontentloaded', timeout: 3000 });
+    const txt = await probe.evaluate(() => document.body?.innerText || document.body?.textContent || '');
+    const parsed = JSON.parse(txt);
+    return parsed?.name === 'AI JobPilot Pro';
+  } catch {
+    return false;
+  } finally {
+    if (probe) await probe.close().catch(() => {});
   }
-  if (!EXT_ID) {
-    for (const page of ctx.pages()) {
-      const match = page.url().match(/chrome-extension:\/\/([a-p]{32})\//);
-      if (match) { EXT_ID = match[1]; break; }
+}
+
+for (let attempt = 0; !EXT_ID && attempt < 25; attempt++) {
+  logTxt = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '';
+  const candidates = new Set();
+  for (const m of logTxt.matchAll(/chrome-extension:\/\/([a-p]{32})\//g)) candidates.add(m[1]);
+  for (const w of ctx.serviceWorkers?.() || []) {
+    const m = w.url().match(/chrome-extension:\/\/([a-p]{32})\//);
+    if (m) candidates.add(m[1]);
+  }
+  try {
+    const targets = await fetch(`${CDP_URL}/json/list`).then((r) => r.json());
+    for (const t of targets) {
+      const m = (t.url || '').match(/chrome-extension:\/\/([a-p]{32})\//);
+      if (m) candidates.add(m[1]);
+    }
+  } catch { /* CDP target list may not be ready yet. */ }
+  for (const p of ctx.pages()) {
+    const m = p.url().match(/chrome-extension:\/\/([a-p]{32})\//);
+    if (m) candidates.add(m[1]);
+  }
+  for (const cand of candidates) {
+    if (await isJobPilotExtension(cand)) {
+      EXT_ID = cand;
+      break;
     }
   }
   if (!EXT_ID) await sleep(500);

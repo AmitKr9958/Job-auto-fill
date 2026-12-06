@@ -6,9 +6,10 @@ using http:// URLs (required for some APIs like service workers and
 localStorage in certain browsers).
 """
 import http.server
-import socketserver
 import os
+import socket
 import sys
+from http.server import ThreadingHTTPServer
 
 FIXTURES_DIR = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
@@ -17,13 +18,32 @@ FIXTURES_DIR = os.path.join(
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=FIXTURES_DIR, **kwargs)
 
+
+class DualStackServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        try:
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        except OSError:
+            pass
+        super().server_bind()
+
+
 if __name__ == "__main__":
     os.chdir(FIXTURES_DIR)
-    with socketserver.TCPServer(("", PORT), Handler) as httpd:
+    try:
+        httpd = DualStackServer(("::", PORT), Handler)
+    except OSError:
+        ThreadingHTTPServer.allow_reuse_address = True
+        httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    with httpd:
         print(f"  ✓ Synthetic fixtures server running on http://127.0.0.1:{PORT}/")
         print(f"  ✓ Serving from: {FIXTURES_DIR}")
         print("  ✓ Press Ctrl+C to stop")

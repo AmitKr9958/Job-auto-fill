@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import and_
@@ -358,7 +358,7 @@ def job_cleanup_expired(db: Session, user_id: Optional[int] = None) -> int:
     Jobs are global records (not owned per user); ``user_id`` is accepted only
     for signature compatibility with the per-user task loop.
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import date, datetime, timedelta, timezone
 
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=7)
@@ -382,7 +382,7 @@ def job_score_boost(db: Session, user_id: int) -> int:
     Returns the number of jobs rescored. Returns 0 when the user has no profile
     yet — an unprofiled user has nothing to score against.
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import date, datetime, timedelta, timezone
 
     from ..services.match import upsert_match
 
@@ -440,7 +440,7 @@ def job_alert_digest(db: Session, user_id: int, threshold: Optional[float] = Non
     already sent today. Idempotent by construction so a retried scheduler run
     cannot spam the user.
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import date, datetime, timedelta, timezone
 
     cutoff_score = (settings.MEDIUM_RELEVANCE_THRESHOLD * 100.0) if threshold is None else threshold
     now = datetime.now(timezone.utc)

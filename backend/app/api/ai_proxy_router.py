@@ -50,6 +50,7 @@ class ChatCompletionRequest(BaseModel):
     max_tokens: int = Field(default=1024, ge=1, le=8192)
     temperature: float = Field(default=0.3, ge=0.0, le=2.0, allow_inf_nan=False)
     stream: Literal[False] = False
+    hosted_consent: bool = False
 
 
 class AITestRequest(BaseModel):
@@ -244,6 +245,12 @@ async def proxy_chat_completions(
 
     _validate_trusted_destination()
 
+    ok_or, reason_or = ai_providers.validate_openrouter_model(payload.model)
+    if not ok_or:
+        raise HTTPException(status_code=400, detail=reason_or)
+
+    ai_providers.enforce_hosted_consent(payload.hosted_consent)
+
     try:
         result = await ollama_chat(
             messages=[message.model_dump() for message in payload.messages],
@@ -285,11 +292,7 @@ class JobAnalysisIn(BaseModel):
 
 
 def _enforce_hosted_consent(hosted_consent: bool) -> None:
-    if not ai_providers.is_loopback_provider() and not hosted_consent:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Explicit user consent is required before sending profile or job data to a hosted AI provider.",
-        )
+    ai_providers.enforce_hosted_consent(hosted_consent)
 
 
 def _load_user_profile_dict(db: Session, user_id: int) -> dict:

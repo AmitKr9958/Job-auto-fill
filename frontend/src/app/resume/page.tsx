@@ -23,6 +23,7 @@ import {
   inputClass,
 } from "@/components/ui";
 import { ApiError, api, downloadAuthenticatedFile } from "@/lib/api";
+import { getHostedAIConsent } from "@/lib/extension-bridge";
 
 interface Resume {
   id: number;
@@ -406,6 +407,7 @@ function ResumeContent() {
               ...profile,
               skills: skills.map((skill) => skill.name),
             },
+            hosted_consent: getHostedAIConsent(),
           }),
         },
         320_000,

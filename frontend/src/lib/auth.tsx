@@ -15,6 +15,7 @@ import {
   clearSession,
   getStoredUser,
   getToken,
+  resetExpiredRedirect,
   storeSession,
   type SessionUser,
 } from "./api";
@@ -36,6 +37,7 @@ function isTokenExpired(token: string): boolean {
 interface AuthContextValue {
   user: SessionUser | null;
   ready: boolean;
+  expiredRedirect: boolean;
   signIn: (token: string, user: SessionUser) => void;
   signOut: () => void;
 }
@@ -70,9 +72,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       fetch(`${base}/api/v1/auth/logout`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
+        keepalive: true,
       }).catch(() => {});
     }
     clearSession();
+    resetExpiredRedirect();
     setCompanionToken("");
     setExpiredRedirect(false);
     setUser(null);
@@ -105,8 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, ready, signIn, signOut }),
-    [user, ready, signIn, signOut],
+    () => ({ user, ready, expiredRedirect, signIn, signOut }),
+    [user, ready, expiredRedirect, signIn, signOut],
   );
 
   useEffect(() => {
@@ -130,9 +134,17 @@ export function useRequireAuth() {
   const router = useRouter();
   const pathname = usePathname();
   useEffect(() => {
-    if (auth.ready && !auth.user) {
-      const next = pathname && pathname.startsWith("/") ? `?next=${encodeURIComponent(pathname)}` : "";
-      router.replace(`/login${next}`);
+    if (auth.ready && !auth.user && pathname !== "/login" && pathname !== "/signup") {
+      const search = typeof window !== "undefined" ? window.location.search : "";
+      const next = pathname && pathname.startsWith("/") ? encodeURIComponent(`${pathname}${search}`) : "";
+      const reason =
+        auth.expiredRedirect ||
+        (typeof window !== "undefined" && new URLSearchParams(search).get("reason") === "expired");
+      if (reason || !next) {
+        router.replace(next ? `/login?reason=expired&next=${next}` : "/login");
+      } else {
+        router.replace(`/login?next=${next}`);
+      }
     }
   }, [auth.ready, auth.user, pathname, router]);
   return auth;

@@ -94,6 +94,9 @@ def _validate_outbound(base_url: str, model_name: str) -> None:
     ok, reason = ai_providers.is_trusted_destination(base_url)
     if not ok:
         raise AIUnavailableError(reason)
+    ok_or, reason_or = ai_providers.validate_openrouter_model(model_name)
+    if not ok_or:
+        raise AIUnavailableError(reason_or)
     allowed = {m.strip() for m in (settings.AI_ALLOWED_MODELS or "").split(",") if m.strip()}
     if allowed and model_name not in allowed and model_name != _effective_model():
         raise AIUnavailableError("Configured model is not in AI_ALLOWED_MODELS")
@@ -874,22 +877,25 @@ def _format_cover_letter_prompt(
 def _template_cover_letter(
     job_title: str, job_description: str, profile: Dict[str, Any]
 ) -> str:
-    name = profile.get("full_name", "Hiring team")
-    loc = profile.get("location", "") or "the role"
-    summary = profile.get("headline") or "results-driven professional"
-    skills = profile.get("skills", []) or []
-    top_skill = skills[0] if skills else "relevant analytics and data-handling skills"
+    name = (profile.get("full_name") or "").strip() or "[Your Name]"
+    summary = (profile.get("headline") or "").strip() or "[Your Current Title / Summary]"
+    years = profile.get("relevant_experience_years")
+    years_str = f"{years} years of experience" if years not in (None, "") else "[X] years of experience"
+    raw_skills = profile.get("skills", []) or []
+    skill_names = [
+        str(s.get("name") if isinstance(s, dict) else s).strip()
+        for s in raw_skills
+        if (s.get("name") if isinstance(s, dict) else s)
+    ]
+    skills_str = ", ".join(skill_names[:6]) if skill_names else "[Your Verified Skills]"
     return (
+        f"[Template draft — AI provider unavailable; customize before use]\n\n"
         f"Dear Hiring Team,\n\n"
-        f"I am writing to express my interest in the {job_title} role at {loc}. "
-        f"As a {summary} with {profile.get('relevant_experience_years', 'N/A')} years of "
-        f"experience, I have honed {top_skill} and a strong record of delivering "
-        f"measurable results.\n\n"
-        f"In my current role I focus on translating business needs into accurate, "
-        f"automatable analytics and reporting. I am confident my technical and "
-        f"communication skills align with the requirements of this position.\n\n"
-        f"Thank you for your consideration. I look forward to the possibility of "
-        f"discussing how I can contribute to your team.\n\nSincerely,\n{name}"
+        f"I am writing to express my interest in the {job_title} position. "
+        f"As a {summary} with {years_str}, my documented background includes {skills_str}.\n\n"
+        f"[Add 1-2 specific, factual examples of relevant work from your background here.]\n\n"
+        f"Thank you for your time and consideration.\n\n"
+        f"Sincerely,\n{name}"
     )
 
 

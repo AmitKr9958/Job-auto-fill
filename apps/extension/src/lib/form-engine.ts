@@ -452,11 +452,32 @@ export function applyUniversalMappings(
       continue;
     }
 
+    const labelledBy = el.getAttribute("aria-labelledby");
+    const ownerDoc = el.ownerDocument || document;
+    let byRef = "";
+    if (labelledBy) {
+      byRef = labelledBy
+        .split(/\s+/)
+        .map((ref: string) => ownerDoc.getElementById(ref)?.textContent || "")
+        .join(" ")
+        .trim();
+    }
+    const adapters = matchedAdapters({
+      url: ownerDoc.location?.href || "",
+      title: ownerDoc.title || "",
+      bodyText: ownerDoc.body?.innerText || "",
+    });
+    let adapterHint = "";
+    for (const adapter of adapters) {
+      if (adapter.id === "generic") continue;
+      adapterHint = adapterLabelHint(adapter, el);
+      if (adapterHint) break;
+    }
     const signals = {
       name: el.getAttribute("name") || "",
       id: el.getAttribute("id") || "",
       type: el.getAttribute("type") || "",
-      label: labelFor(el),
+      label: labelFor(el) || byRef || adapterHint,
       ariaLabel: el.getAttribute("aria-label") || "",
       placeholder: el.getAttribute("placeholder") || "",
       nearbyText: nearbyText(el),

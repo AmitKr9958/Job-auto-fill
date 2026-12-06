@@ -481,6 +481,9 @@ async def optimize_for_job(
     db: Session = Depends(get_db),
 ):
     """Generate an ATS-tailored resume version with the configured AI model."""
+    from ..services import ai_providers
+
+    ai_providers.enforce_hosted_consent(payload.hosted_consent)
     resume = _owned_resume(db, current["user"].id, r_id)
     master_sections = payload.master_sections or {}
     if not master_sections:

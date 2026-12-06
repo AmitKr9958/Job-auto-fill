@@ -203,6 +203,7 @@ class ResumeOptimizeIn(BaseModel):
     job_description: str = Field(min_length=1, max_length=25000)
     company_summary: Optional[str] = Field(default=None, max_length=5000)
     profile: Dict[str, Any] = Field(default_factory=dict)
+    hosted_consent: bool = False
 
 
 class ResumeOptimizeOut(BaseModel):
@@ -226,6 +227,7 @@ class CoverLetterGenerateIn(BaseModel):
     job_description: str = Field(min_length=1, max_length=25000)
     company_summary: Optional[str] = Field(default=None, max_length=5000)
     profile: Dict[str, Any] = Field(default_factory=dict)
+    hosted_consent: bool = False
 
 
 class ScreeningAnswersGenerateIn(BaseModel):
@@ -235,6 +237,7 @@ class ScreeningAnswersGenerateIn(BaseModel):
     job_description: str = Field(min_length=1, max_length=25000)
     profile: Dict[str, Any] = Field(default_factory=dict)
     questions: List[str] = Field(default_factory=list, max_length=25)
+    hosted_consent: bool = False
 
 
 class JobSearchHistoryRead(BaseModel):

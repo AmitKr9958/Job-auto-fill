@@ -105,6 +105,9 @@ async def generate_draft(
     db: Session = Depends(get_db),
 ):
     """Draft a tailored cover letter with the configured AI model."""
+    from ..services import ai_providers
+
+    ai_providers.enforce_hosted_consent(payload.hosted_consent)
     _job_or_404(db, job_id)
     hydrated_profile = _hydrate_candidate_profile(db, current["user"].id, payload.profile)
     try:

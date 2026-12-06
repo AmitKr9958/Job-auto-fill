@@ -32,12 +32,17 @@ function validateApiUrl(raw, { requireProdUrl, allowLocalHttp }) {
       `Build aborted: production build cannot target loopback NEXT_PUBLIC_API_URL ("${value}").`
     );
   }
+  if (parsed.pathname && parsed.pathname !== "/" && parsed.pathname !== "") {
+    throw new Error(
+      `Invalid NEXT_PUBLIC_API_URL "${value}": use the backend root origin without a path suffix (no /api/v1).`
+    );
+  }
   return parsed.origin;
 }
 
 module.exports = (phase) => {
   const isBuild = phase === PHASE_PRODUCTION_BUILD;
-  const isProd = process.env.NODE_ENV === "production";
+  const isProd = process.env.NODE_ENV === "production" || isBuild;
   const allowLocalHttp = !isProd || process.env.ALLOW_INSECURE_LOCAL_API === "true";
 
   const apiOrigin = validateApiUrl(process.env.NEXT_PUBLIC_API_URL, {

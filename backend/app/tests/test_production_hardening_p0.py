@@ -590,3 +590,59 @@ def test_ai_helpers_usage_dict_unpacking(monkeypatch):
     for _, kw in logged:
         assert kw["prompt_tokens"] == 10
         assert kw["completion_tokens"] == 5
+
+
+def test_rate_limiter_cross_endpoint_isolation_and_o1_flood():
+    import time
+    rate_limit.clear_all()
+    try:
+        for _ in range(16):
+            rate_limit.record_failure("user@example.com", "203.0.113.10", scope="register")
+        assert rate_limit.is_limited("user@example.com", "203.0.113.10", scope="register") is True
+        assert rate_limit.is_limited("user@example.com", "203.0.113.10", scope="login") is False
+
+        t0 = time.monotonic()
+        for i in range(10_500):
+            rate_limit.record_failure(f"flood{i}@evil.test", f"198.51.100.{i % 250}", scope="login")
+        elapsed = time.monotonic() - t0
+        assert elapsed < 3.0, f"10.5k flood took {elapsed:.2f}s (expected O(1) eviction < 3s)"
+    finally:
+        rate_limit.clear_all()
+
+
+def test_hosted_consent_required_across_all_ai_routes(client, test_db, monkeypatch):
+    from backend.app.config import settings
+    from backend.app.services import ai_providers
+
+    tok = _register(client, "consent.guard@example.com")["access_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    db = test_db()
+    try:
+        j = models.Job(source="arbeitnow", title="Analyst", url="https://example.com/j", job_status="active")
+        db.add(j)
+        db.commit()
+        job_id = j.id
+    finally:
+        db.close()
+
+    res_id = client.post(
+        "/api/v1/resumes/upload",
+        files={"file": ("cv.txt", b"Jordan Test\nSkills\nPython, SQL\n", "text/plain")},
+        data={"title": "CV"},
+        headers=headers,
+    ).json()["id"]
+
+    monkeypatch.setattr(settings, "AI_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "AI_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(settings, "AI_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setattr(settings, "AI_ALLOWED_MODELS", "openai/gpt-oss-20b")
+    monkeypatch.setattr(settings, "AI_PROXY_ALLOWED_HOSTS", "api.groq.com")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-groq-key")
+    assert ai_providers.is_loopback_provider() is False
+
+    r_cl = client.post(f"/api/v1/cover-letters/{job_id}/generate", json={"job_title": "Analyst", "job_description": "SQL"}, headers=headers)
+    r_sc = client.post(f"/api/v1/screening/{job_id}/draft-answers", json={"job_title": "Analyst", "job_description": "SQL", "questions": ["Why?"]}, headers=headers)
+    r_opt = client.post(f"/api/v1/resumes/{res_id}/optimize", json={"job_title": "Analyst", "job_description": "SQL"}, headers=headers)
+    r_chat = client.post("/api/v1/ai/chat/completions", json={"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": "hi"}]}, headers=headers)
+    assert (r_cl.status_code, r_sc.status_code, r_opt.status_code, r_chat.status_code) == (403, 403, 403, 403)

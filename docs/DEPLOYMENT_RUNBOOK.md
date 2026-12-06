@@ -52,11 +52,10 @@ alembic -c backend/alembic.ini current   # expect the head revision
 
 ## 3. Backend deployment (Render)
 
-1. Confirm the service points at the verified branch/commit and root `backend`.
-2. Build: install `requirements.txt` (pinned/lockfile where available).
-3. Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-4. Set the staging environment variables from the secret store (see `STAGING_ENVIRONMENT.md` §3). Do not use defaults in deployed mode.
-5. Deploy with auto-deploy off; watch the build/startup logs for errors.
+1. Confirm the service deploys via `render.yaml` (`runtime: docker`, `dockerfilePath: ./backend/Dockerfile`, `dockerContext: .`) on branch `feature/production-hardening`.
+2. Verify container entrypoint runs `alembic -c /app/alembic.ini upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000` (render healthcheck `/api/v1/health`) and mount persistent storage at `/app/data/artifacts` if uploaded resumes must survive container restarts.
+3. Set the staging environment variables from the secret store (see `STAGING_ENVIRONMENT.md` §3). Do not use defaults in deployed mode (`ENVIRONMENT=production` fails closed without strong distinct `SECRET_KEY`, `RESUME_ENCRYPTION_KEY`, and `OAUTH_ENCRYPTION_KEY`).
+4. Trigger deploy / Blueprint sync and watch build, Alembic migration, and uvicorn startup logs for errors.
 6. Verify:
 
 ```bash

@@ -324,6 +324,7 @@ function JobsContent() {
             body: JSON.stringify({
               job_title: job.title,
               job_description: job.job_description,
+              hosted_consent: getHostedAIConsent(),
             }),
           },
           320_000,
@@ -363,6 +364,7 @@ function JobsContent() {
             job_title: job.title,
             job_description: job.job_description || job.title,
             questions,
+            hosted_consent: getHostedAIConsent(),
           }),
         },
         320_000,

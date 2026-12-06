@@ -27,6 +27,9 @@ def list_screening_questions(job_id: int, current: dict = Depends(dependency.get
 @router.post("/{job_id}/draft-answers", response_model=list)
 async def draft_screening_answers(job_id: int, payload: schemas.ScreeningAnswersGenerateIn, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
     """Draft AI answers to screening questions."""
+    from ..services import ai_providers
+
+    ai_providers.enforce_hosted_consent(payload.hosted_consent)
     job = services.job_get_by_id(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")

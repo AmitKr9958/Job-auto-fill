@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+from fastapi import HTTPException, status
+
 from ..config import settings
 
 # Metadata is descriptive, not a promise of availability.  Free tiers change;
@@ -135,6 +137,23 @@ def _endpoint_host() -> str:
 
 def is_loopback_provider() -> bool:
     return _endpoint_host() in {"127.0.0.1", "localhost", "::1"}
+
+
+def validate_openrouter_model(model_name: str | None) -> tuple[bool, str]:
+    """Ensure OpenRouter endpoints only run explicit :free model variants."""
+    provider = (settings.AI_PROVIDER or "ollama").strip().lower()
+    if provider == "openrouter" and model_name and not str(model_name).strip().endswith(":free"):
+        return False, "OpenRouter requires an explicit :free model variant"
+    return True, ""
+
+
+def enforce_hosted_consent(hosted_consent: bool) -> None:
+    """Require explicit user opt-in before transmitting profile/resume data off-device."""
+    if not is_loopback_provider() and not hosted_consent:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Explicit user consent is required before sending profile, resume, or job data to a hosted AI provider.",
+        )
 
 
 def current_status() -> dict:
