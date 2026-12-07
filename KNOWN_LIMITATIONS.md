@@ -1,31 +1,31 @@
-# KNOWN LIMITATIONS — AI JobPilot Pro v3.0
+# KNOWN LIMITATIONS — JobPilot Pro
 
-**Current state:** `release/hardening-v3` @ HEAD `12790ea` (baseline v2.0.0 baseline preserved; v1/v2 rollback ZIPs untouched).
+**Updated:** 2026-12-07 (IST) · **Branch:** `feature/production-hardening`
 
-## P0 — must be resolved before any user-facing release
+---
 
-1. **Backend test suite cannot collect/run (environment defect, reproduced)**
-   - Symptom: `python -m pytest backend/app/tests/test_users.py -q` → 11 setup errors, all `sqlalchemy.exc.InvalidRequestError: Table 'audit_logs' is already defined for this MetaData instance`.
-   - Root cause: during pytest collection on this host, the ORM models are compiled under two module-name chains against the same declarative Base — the normal `backend.app.*` chain AND a loose top-level `app` package chain (`backend/app/__init__.py` as module `app`). The two classes register `audit_logs` twice.
-   - Remediated in this branch: imports normalized (`backend/app/db/models/audit_logs.py`, `backend/app/db/session.py`); `backend/app/tests/conftest.py` now purges preloaded top-level `app.*` modules before the ORM chain and asserts none appear in the fixture.
-   - Status: **BLOCKED as a harness environment defect**, mitigations committed, root cause not fully identified (pytest import-path behavior in this host config); requires a deeper pytest-platform investigation.
+## P0 / Cloud Release Blockers
 
-## P1 — strongly recommended fixes before release
+1. **Render Staging Backend Unreachable (`srv-dc9ea4rm8hqs7394h6gg`):**
+   - Live probes to `https://jobpilot-pro-api-staging.onrender.com/api/v1/health`, `/api/v1/ready`, and `/api/v1/version` all timed out (`HTTP 000`, `curl exit 28`, `0` bytes received).
+   - Because Render API keys, CLI, and dashboard access are unavailable in this execution environment, restoring the service, confirming environment variables (`SECRET_KEY`, `RESUME_ENCRYPTION_KEY`, `OAUTH_ENCRYPTION_KEY`, `DATABASE_URL`, `BACKEND_CORS_ORIGINS`), running `alembic upgrade head` (`e3f7a9c1b204`), and running live Vercel -> Render E2E requires dashboard operator action.
 
-2. Live AI generation is NOT verified. Ollama's only installed model is `gemma4:12b` (8.0 GB): `/api/tags` and `/api/version` are 200, but `chat/completions` did not complete within a 180 s budget on this host (cold-start inference latency). Browser-origin generation is also rejected (403) unless the Ollama daemon `OLLAMA_ORIGINS` allows the extension origin. Hosted providers (OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Groq, Together, Fireworks, Mistral, xAI) have no credentials configured. **Action:** user-configured AI key(s) or `OLLAMA_ORIGINS` allow-list; hardware/jitter check for inference time; re-verify generation with a longer budget before release.
-3. Frontend panel functionality flagged in previous audit (Resume Optimization and Cover Letter panels of the dashboard) — marked P1-1 / P3-1 in the earlier `PRODUCTION_READINESS_REPORT.md`; no live end-user verification of those panels was performed in this session.
+## P1 / Architectural & Operational Considerations
 
-## P2 — documented limitations
+2. **Redis Not Running Locally (In-Process Fallback Active):**
+   - Local tests exercise the in-process fixed-window rate limiter fallback and database-backed `revoked_tokens` + `User.token_version` revocation. Multi-worker cloud production deployments should provision `REDIS_URL` for shared distributed throttling and lock coordination.
+3. **Ephemeral Container Filesystem for Encrypted Resumes (`ARTIFACTS_DIR`):**
+   - `backend/Dockerfile` writes encrypted `.enc` resume blobs to `/app/data/artifacts`. On ephemeral containers (such as Render Free tier), restarts or redeploys wipe local disk unless a persistent volume is mounted or external object storage is configured.
+4. **Vercel Preview SSO Protection (`job-auto-fill-frontend`):**
+   - `job-auto-fill-frontend` has Vercel team SSO enabled (`all_except_custom_domains`), requiring authenticated team access when testing preview deployments directly. (`jobpilot-pro.vercel.app` is a separate unrelated app and remains untouched.)
+5. **Chrome Extension Screening AI Acceptance Gate (`1 BLOCKED` in CDP Suite):**
+   - In `apps/extension/tests/playwright-functional.mjs`, 19/20 Chrome CDP checks pass deterministically while check #18 (`Screening answer generation + insertion path`) remains `BLOCKED` without an active authenticated AI backend session (`JOBPILOT_AI_TEST_ENABLED=true` + valid session token in AI Settings).
+6. **CPU-Only Local Ollama Cold-Start Latency:**
+   - Local Ollama (`qwen3.5:0.8b` verified via `RUN_AI_LIVE=1` in `149.48s`) and larger models experience multi-minute cold starts on CPU-only hosts. Cloud backend containers also cannot directly reach a user's `127.0.0.1:11434` Ollama daemon without a local Companion bridge or cloud model provider.
 
-4. **Live platform testing is not possible in this environment.** Job discovery: adapters/synthetic tests only (15/15 v2-integration, 17/17 unit). No live platform verified (terms, rate limits, robots, auth, anti-bot). ATS platforms (Workday, Greenhouse, Lever, Ashby, iCIMS, SmartRecruiters, Taleo, SuccessFactors, Oracle): synthetic/mocked only — **not demonstrated** against a live system. Resumes/cover letters: PDF/DOCX real-file E2E NOT TESTED (unit/parsing tests exist). No paid services used.
-5. Application workflows (Workday/Greenhouse/Lever/Ashby/iCIMS/SmartRecruiters/Taleo/SuccessFactors/Oracle) are adapters-only; field mapping, screening-answer handling, and duplicate-prevention need live-synthetic verification before any optional paid/enterprise deployment.
-6. Performance metrics not measured (startup times, render, DB, AI latency) — `PERFORMANCE_REPORT.md` lists only verified measurements.
-7. Job discovery is multi-source (company career pages, Google hints) but platform-level live discovery was not validated; synthetic jobs and sources listed in `apps/extension/tests/results` are from earlier release cycles.
-8. No live credentials for hosted providers (AI) — only Ollama is locally available; communication checks have not been performed.
+## P2 / Scope & Coverage Boundaries
 
-## User-required actions before broad release
-
-- Set `OLLAMA_ORIGINS` to allow the browser extension origin (or use a CORS-enabled gateway for Ollama).
-- Provide API credentials for hosted providers if AI live generation is desired.
-- Confirm dashboard panel functionality with the P1 items above (user session review recommended).
-- Run a browser profile load test (`python -m playwright run tests/playwright-functional.mjs` style) in the target browser before publishing.
+7. **ATS Portal Coverage & Extension Permissions:**
+   - Chrome MV3 universal autofill and multi-step form detection are verified against synthetic DOM fixtures (`unit.mjs` `9/9`, `unit-universal-engine.mjs` `6/6`, `run-chrome-cdp.mjs` `19/20`) rather than live third-party vendor portals with anti-bot protections. `<all_urls>` host permission is required solely to detect arbitrary career pages; form submission always requires manual user action.
+8. **Preserved Local Untracked Artifacts & Docker Compose:**
+   - Pre-existing untracked helper files (`scripts/qa_*`, `scripts/route_diff.py`, `tmp/*`) remain preserved untouched outside Git. `infra/docker-compose.yml` was not rebuilt in this release cycle (focus was direct PostgreSQL 17, Vercel preview, and Render staging targets).

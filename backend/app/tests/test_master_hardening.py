@@ -5,6 +5,7 @@ batch matching, public ATS board adapters, notification read & interview CRUD.
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 import json
 
 import httpx
@@ -348,5 +349,61 @@ def test_settings_cors_accepts_json_and_csv(monkeypatch):
     monkeypatch.setenv("BACKEND_CORS_ORIGINS", "https://c.example.com, https://d.example.com")
     s_csv = Settings()
     assert s_csv.BACKEND_CORS_ORIGINS == ["https://c.example.com", "https://d.example.com"]
+
+
+def test_sqli_expired_jwt_and_cross_user_idor_matrix(client, test_db):
+    uid_a, tok_a = _seed_user(test_db, "idor_a@example.com")
+    uid_b, tok_b = _seed_user(test_db, "idor_b@example.com")
+    expired = create_access_token(
+        uid_a,
+        expires_delta=timedelta(minutes=-5),
+        token_version=1,
+    )
+    assert client.get(
+        "/api/v1/users/me/profile",
+        headers={"Authorization": f"Bearer {expired}"},
+    ).status_code == 401
+
+    headers_a = {"Authorization": f"Bearer {tok_a}"}
+    headers_b = {"Authorization": f"Bearer {tok_b}"}
+
+    # Cross-user IDOR + SQLi payload on parameterized /jobs/search
+    db = test_db()
+    try:
+        job = models.Job(source="manual", title="Sec Job", url="https://example.com/secjob")
+        db.add(job)
+        db.flush()
+        notif = models.Notification(user_id=uid_a, channel="in_app", title="Private alert", severity="info")
+        db.add(notif)
+        db.commit()
+        job_id = job.id
+        notif_id = notif.id
+    finally:
+        db.close()
+
+    sqli = "' OR '1'='1; DROP TABLE users; --"
+    res_search = client.post("/api/v1/jobs/search", json={"keywords": sqli}, headers=headers_a)
+    assert res_search.status_code == 200
+    assert len(res_search.json()) == 0
+    res_list = client.get("/api/v1/jobs", headers=headers_a)
+    assert res_list.status_code == 200 and res_list.json()["total"] == 1
+
+    iv = client.post("/api/v1/interviews", json={"job_id": job_id, "stage": "technical"}, headers=headers_a)
+    assert iv.status_code == 201
+    iv_id = iv.json()["id"]
+    sj = client.post(
+        "/api/v1/automation/scheduled-jobs",
+        json={"job_type": "send_job_alerts", "cron_expression": "0 9 * * *", "timezone": "UTC"},
+        headers=headers_a,
+    )
+    assert sj.status_code == 201
+    sj_id = sj.json()["id"]
+
+    assert client.patch(f"/api/v1/interviews/{iv_id}", json={"status": "passed"}, headers=headers_b).status_code == 404
+    assert client.delete(f"/api/v1/interviews/{iv_id}", headers=headers_b).status_code == 404
+    assert client.post(f"/api/v1/automation/scheduled-jobs/{sj_id}/toggle", headers=headers_b).status_code == 404
+    assert client.get(f"/api/v1/automation/scheduled-jobs/{sj_id}/runs", headers=headers_b).status_code == 404
+    assert client.post(f"/api/v1/notifications/{notif_id}/read", headers=headers_b).status_code == 404
+
 
 

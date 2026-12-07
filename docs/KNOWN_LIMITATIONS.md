@@ -1,18 +1,31 @@
-# JobPilot Pro — Known Limitations & Accepted Risks
+# KNOWN LIMITATIONS — JobPilot Pro
 
-1. **Render Staging Synchronization Requires Dashboard Action (`srv-dc9ea4rm8hqs7394h6gg`):**
-   - After serving pre-push commit `ea9eae97dd06ca7c24418f91d9de07494e1023a5`, Render staging timed out (`0` bytes received over `15s–110s` HTTPS probes through 2026-12-07). Because Render credentials, Render CLI, and Render MCP access are absent in this environment, deploying the hardened branch (`alembic upgrade head` to `e3f7a9c1b204`) and confirming `SECRET_KEY`, `RESUME_ENCRYPTION_KEY`, `OAUTH_ENCRYPTION_KEY`, `DATABASE_URL`, and `BACKEND_CORS_ORIGINS` requires operator action in the Render dashboard.
-2. **Vercel Preview Access Control (`job-auto-fill-frontend`):**
-   - `job-auto-fill-frontend` has `ssoProtection.enabled: true` (`all_except_custom_domains`), requiring Vercel team sign-in for unauthenticated browser tests against the preview domain. (`jobpilot-pro.vercel.app` is a separate unrelated application and remains untouched.)
-3. **Ephemeral Container Disk for Encrypted Resumes (`ARTIFACTS_DIR`):**
-   - `backend/Dockerfile` stores encrypted `.enc` resume blobs under `/app/data/artifacts` inside the container filesystem. On ephemeral hosts like Render Free tier, container restarts or redeploys clear local disk unless a persistent volume is mounted (or object storage is added in a future release).
-4. **Redis Not Running Locally (In-Memory Fallback Active):**
-   - Local verification runs without a live Redis daemon, exercising the in-process fixed-window/token-revocation fallback (`revoked_tokens` DB persistence + per-process rate limiter). Multi-worker distributed rate limiting requires provisioning `REDIS_URL` in staging/production.
-5. **Global Session Revocation Implemented via `token_version` (`e3f7a9c1b204`):**
-   - Access tokens (`tv` claim) and password-reset tokens validate `User.token_version` on every request; `change_password` and `reset_password` atomically increment `token_version`, revoking all previously issued sessions immediately. Single-session `/auth/logout` continues to use `revoked_tokens` JTI blacklisting.
-6. **CPU-Only Ollama Inference Latency:**
-   - Cold loading `qwen2.5:3b`, `qwen3.5:2b`, or `qwen3.5:4b` on a CPU-only machine can take ~1–4+ minutes (`test_ai_live.py` skipped by default unless `RUN_AI_LIVE=1`). Render containers also cannot reach a developer's local `127.0.0.1:11434` Ollama instance directly.
-7. **ATS Adapter Coverage & Extension `<all_urls>` Permission:**
-   - Universal autofill and multi-step detection were verified against synthetic DOM fixtures (`unit.mjs` `9/9`, `unit-universal-engine.mjs` `6/6`, `run-chrome-cdp.mjs` `19 PASS, 0 FAIL, 1 BLOCKED` [Screening AI opt-in env unset]), not live third-party vendor portals. Vendor boards remain tiered (`verified` on tested fixtures vs `partially_verified` / `experimental` / `unsupported` on LinkedIn Easy Apply). Broad `<all_urls>` permission is retained solely to detect arbitrary career pages; final submission always remains manual.
-8. **Pre-existing Local Files & Local Docker Compose:**
-   - `frontend` `npm run lint` enforces `eslint . --max-warnings=0 && tsc --noEmit` (`eslint-config-next@16.5.0` + `eslint-plugin-jsx-a11y@6.10.2`) with `0` npm audit vulnerabilities after lockfile synchronization. `infra/docker-compose.yml` was not rebuilt locally (focused on Render + Vercel cloud targets). Pre-existing untracked scratch files (`tmp/`, `scripts/qa_*`, `scripts/route_diff.py`) remain preserved untouched outside Git commits.
+**Updated:** 2026-12-07 (IST) · **Branch:** `feature/production-hardening`
+
+---
+
+## P0 / Cloud Release Blockers
+
+1. **Render Staging Backend Unreachable (`srv-dc9ea4rm8hqs7394h6gg`):**
+   - Live probes to `https://jobpilot-pro-api-staging.onrender.com/api/v1/health`, `/api/v1/ready`, and `/api/v1/version` all timed out (`HTTP 000`, `curl exit 28`, `0` bytes received).
+   - Because Render API keys, CLI, and dashboard access are unavailable in this execution environment, restoring the service, confirming environment variables (`SECRET_KEY`, `RESUME_ENCRYPTION_KEY`, `OAUTH_ENCRYPTION_KEY`, `DATABASE_URL`, `BACKEND_CORS_ORIGINS`), running `alembic upgrade head` (`e3f7a9c1b204`), and running live Vercel -> Render E2E requires dashboard operator action.
+
+## P1 / Architectural & Operational Considerations
+
+2. **Redis Not Running Locally (In-Process Fallback Active):**
+   - Local tests exercise the in-process fixed-window rate limiter fallback and database-backed `revoked_tokens` + `User.token_version` revocation. Multi-worker cloud production deployments should provision `REDIS_URL` for shared distributed throttling and lock coordination.
+3. **Ephemeral Container Filesystem for Encrypted Resumes (`ARTIFACTS_DIR`):**
+   - `backend/Dockerfile` writes encrypted `.enc` resume blobs to `/app/data/artifacts`. On ephemeral containers (such as Render Free tier), restarts or redeploys wipe local disk unless a persistent volume is mounted or external object storage is configured.
+4. **Vercel Preview SSO Protection (`job-auto-fill-frontend`):**
+   - `job-auto-fill-frontend` has Vercel team SSO enabled (`all_except_custom_domains`), requiring authenticated team access when testing preview deployments directly. (`jobpilot-pro.vercel.app` is a separate unrelated app and remains untouched.)
+5. **Chrome Extension Screening AI Acceptance Gate (`1 BLOCKED` in CDP Suite):**
+   - In `apps/extension/tests/playwright-functional.mjs`, 19/20 Chrome CDP checks pass deterministically while check #18 (`Screening answer generation + insertion path`) remains `BLOCKED` without an active authenticated AI backend session (`JOBPILOT_AI_TEST_ENABLED=true` + valid session token in AI Settings).
+6. **CPU-Only Local Ollama Cold-Start Latency:**
+   - Local Ollama (`qwen3.5:0.8b` verified via `RUN_AI_LIVE=1` in `149.48s`) and larger models experience multi-minute cold starts on CPU-only hosts. Cloud backend containers also cannot directly reach a user's `127.0.0.1:11434` Ollama daemon without a local Companion bridge or cloud model provider.
+
+## P2 / Scope & Coverage Boundaries
+
+7. **ATS Portal Coverage & Extension Permissions:**
+   - Chrome MV3 universal autofill and multi-step form detection are verified against synthetic DOM fixtures (`unit.mjs` `9/9`, `unit-universal-engine.mjs` `6/6`, `run-chrome-cdp.mjs` `19/20`) rather than live third-party vendor portals with anti-bot protections. `<all_urls>` host permission is required solely to detect arbitrary career pages; form submission always requires manual user action.
+8. **Preserved Local Untracked Artifacts & Docker Compose:**
+   - Pre-existing untracked helper files (`scripts/qa_*`, `scripts/route_diff.py`, `tmp/*`) remain preserved untouched outside Git. `infra/docker-compose.yml` was not rebuilt in this release cycle (focus was direct PostgreSQL 17, Vercel preview, and Render staging targets).

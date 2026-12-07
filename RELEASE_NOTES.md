@@ -1,43 +1,31 @@
-# RELEASE NOTES — AI JobPilot Pro v3.0-rc1
+# RELEASE NOTES — JobPilot Pro v3.1.0
 
-**Release candidate:** `releases/ai-jobpilot-pro-v3.0.0-rc1.zip`
-**Branch:** `release/hardening-v3` @ HEAD `12790ea` · **Built:** 2026-11-28 (IST) · **SHA-256:** `f9d00e0bc9320292d3e4938597d82d3fb8725bfcf61c5ace52830685431b9012`
-**Extension version inside:** 3.0.0 (MV3, 6 bundles) — release candidate v3.0.0.
+**Release Date:** 2026-12-07 (IST)  
+**Branch:** `feature/production-hardening`  
+**Extension Release Package:** `releases/ai-jobpilot-pro-v3.1.0.zip` (`369,997` bytes, MV3 `3.1.0`)  
+**Extension SHA-256:** `4e9f65cb5b41048cfc351e389a5c8f59f9f7d2e1db6488b34eb3d65af4050e19`  
+**Status:** **CONDITIONALLY READY** (Local, CI, Extension & Vercel Preview Ready; Render Staging Blocked)
 
-## What is new in this hardening cycle (relative to v2.0.0)
+---
 
-- **Backend test suite added & diagnosed (P0):** 11 pytest models added (auth register/login/protected endpoints/profile); suite reproduces a reproducible import-chain defect (`Table 'audit_logs' already defined`) — root cause: the same ORM models compiled under two module chains (`backend.app.*` + loose top-level `app` package) against one declarative Base. Fixed in-tree and conftest-mitigated; root cause remains an open platform investigation.
-- **Backend schema files normalized:** `audit_logs.py` and `session.py` now import through `backend.app` only (removes the duplicate-import path).
-- **Extensions:** 110/110 offline unit checks pass (matching, discovery, career assistant, company intel, saved search, v3 milestone1, ai config, v2.1 fixes, v2 integration, v3 browser milestone).
-- **Dashboard:** verified healthy in clean CDP load (10 panels, 0 page errors).
-- **Security:** `npm audit --omit=dev` = 0 vulnerabilities; no secrets committed; no `eval`/`new Function` in bundles; synthetic test fixture replaced with runtime-constructed value (security behavior preserved).
-- **Build certification:** deterministic production build; ZIP structure/manifest verified; SHA-256 recorded.
+## What Changed & Was Verified in This Release Gate
 
-## Fixed / changed (relative to v2.0.0)
+- **Full-Stack PostgreSQL 17 Verification (`168 passed, 0 failed, 0 skipped`):**
+  - Verified all 17 backend test modules against PostgreSQL 17 (`jobpilot_test`, Alembic head `e3f7a9c1b204`, `39` tables, `49` FK constraints) and live local Ollama (`qwen3.5:0.8b`).
+  - Added and passed `test_sqli_expired_jwt_and_cross_user_idor_matrix` (expired JWT `401`, SQLi safety on `POST /api/v1/jobs/search`, cross-user `404` IDOR protection) and `test_fk_constraint_rollback_and_reconnect_recovery` (`IntegrityError` rollback + `sync_engine.dispose()` recovery).
+- **Playwright Production-Build E2E (`9 passed, 0 failed`):**
+  - Added and executed end-to-end acceptance (`e2e_release_gate.mjs`) against PostgreSQL 17 (`ENVIRONMENT=staging`, `CREATE_ALL_ON_START=false`) covering auth recovery routes, signup/login/expired JWT, job save/filter/track, overview Recharts across 4 viewports + 500 error recovery, encrypted resume upload/download, application submit gate + CSV + interview CRUD, automation pause/resume persistence, settings preference save + password-change global token revocation + keyboard navigation (`0` console/page/5xx errors).
+- **Chrome MV3 Extension v3.1.0 (`19 PASS, 0 FAIL, 1 BLOCKED`):**
+  - Chrome-only Manifest V3 (`apps/extension/dist/manifest.json`), `9/9` core unit checks, `6/6` universal engine checks, and `19/20` headless Chrome CDP functional checks (`1` screening AI path cleanly `BLOCKED` pending authenticated AI endpoint).
+  - Stabilized test fixture load timing and extension message-channel retry in `apps/extension/tests/playwright-functional.mjs`.
+- **Security & Build Hygiene:**
+  - `0` vulnerabilities across `pip-audit --local`, `frontend` `npm audit` (`409` packages), and `apps/extension` `npm audit --audit-level=high`.
+  - `0` secrets matched across tracked directories; `FINAL_STATIC_LOCAL_HITS=0` in `frontend/.next/static`.
 
-| Area | Change |
-|---|---|
-| Backend test suite | 11 tests added; duplicate-metadata defect diagnosed and mitigated |
-| Backend ORM | Two imports normalized to `backend.app` (audit_logs.py, session.py) |
-| AI config | Shared key cleanup, routing entries, config export/import, secret-free backups |
-| Dashboard | Message-handler cross-check: 0 unregistered requests |
-| Test pipeline | Backend suite gated with documented BLOCKED condition |
+---
 
-## Not verified / not tested in this cycle (nothing is claimed)
+## Rollback Plan
 
-- Live hosted-provider generation (no credentials configured)
-- Ollama live generation on this host (cold-start latency > 180 s budget)
-- Live ATS platform testing (Greenhouse, Lever, Ashby, iCIMS, SmartRecruiters, Taleo, SuccessFactors, Oracle, Workday)
-- Real PDF/DOCX resume E2E
-- Performance benchmark of runtime metrics
-
-## Rollout recommendations
-
-- Load `ai-jobpilot-pro-v3.0.0.zip` in Developer Mode for user testing.
-- Fix P0/P1 items in `KNOWN_LIMITATIONS.md` (backend harness defect is mitigated but root cause open; Ollama `OLLAMA_ORIGINS` + AI key configuration required; dashboard panel re-verification).
-- Publish only after the conditional conditions are satisfied.
-
-## Rollback plan
-
-- `releases/ai-jobpilot-pro-v1.0.0.zip` (269,545 B) and `releases/ai-jobpilot-pro-v2.0.0.zip` (343,047 B) are preserved and untouched.
-- v3.0.0 is the release-candidate packaging artifact; extension version declared as 3.0.0 (MV3 manifest).
+- Previous release ZIPs remain preserved under `releases/` and checksum verification is anchored by `releases/ai-jobpilot-pro-v3.1.0.zip.sha256`.
+- Database downgrades follow Alembic revision chain from `e3f7a9c1b204` after taking a verified `pg_dump -Fc` snapshot.
+- `main` branch and external `jobpilot-pro.vercel.app` remain untouched.

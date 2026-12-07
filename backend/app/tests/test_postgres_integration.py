@@ -324,3 +324,33 @@ class TestPostgresProtectedEndpoints:
         finally:
             db.close()
 
+    def test_fk_constraint_rollback_and_reconnect_recovery(self, client):
+        from sqlalchemy.exc import IntegrityError
+        from backend.app import models as pg_models
+
+        # Register a real user and verify PostgreSQL FK rejection + clean rollback
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={"email": "pg_resilience@example.com", "password": "StrongPassword123!", "full_name": "PG User"},
+        )
+        assert reg.status_code == 201, reg.text
+        uid = reg.json()["user"]["id"]
+        tok = reg.json()["access_token"]
+
+        db = TestSessionLocal()
+        try:
+            db.add(pg_models.Application(user_id=uid, job_id=987654321, status="Applied"))
+            with pytest.raises(IntegrityError):
+                db.commit()
+            db.rollback()
+            # Session remains usable after rollback
+            assert db.execute(text("SELECT 1")).scalar() == 1
+        finally:
+            db.close()
+
+        # Simulate DB connection pool reset / restart -> next query recovers transparently
+        sync_engine.dispose()
+        me = client.get("/api/v1/users/me/profile", headers={"Authorization": f"Bearer {tok}"})
+        assert me.status_code == 200, me.text
+
+

@@ -1,120 +1,33 @@
-# DEPLOYMENT_VERIFICATION_REPORT.md
+# DEPLOYMENT VERIFICATION REPORT — JobPilot Pro
 
-## Deployment Verification Report — Partial Status
+**Verification Date:** 2026-12-07 (IST)  
+**Target Branch:** `feature/production-hardening` (`main` untouched, zero merges)
 
-### Deployment Architecture (As Reported)
+---
 
-| Component | Platform | Plan | Status |
-|-----------|----------|------|--------|
-| Frontend | Vercel | Hobby | 🚫 Not publicly tested |
-| Backend | Render Free | Free | 🚫 Not publicly tested |
-| Database | Neon Free | Free | 🚫 Not publicly tested |
-| Scheduler | GitHub Actions | Free | ⏳ Pending execution test |
-| AI | Local Ollama + Cloud | Configurable | 🔒 BLOCKED (no credentials) |
+## 1. Deployment Matrix
 
-### Backend Deployment Status
+| Component | Target / Identifier | Observed State | Evidence |
+|---|---|---|---|
+| **Frontend Web App** | Vercel project `job-auto-fill-frontend` (`prj_8yqrIgiaoXmZelayiblX5VZ0j2sH`) | **READY (HTTP 200 OK)** | Latest verified deployment `dpl_BaKqxddrkYKndU2pvYtHguhAAtMQ` (`13f1abda74816093887a1746743240a7b13b0801`); `web_fetch_vercel_url` confirmed `200 OK` on `/login`, `/automation`, `/forgot-password` with CSP, HSTS, `X-Frame-Options: DENY`, `nosniff` |
+| **Production Frontend Isolation** | `jobpilot-pro.vercel.app` | **UNTOUCHED** | External unrelated application; absent from Vercel team `team_8FwZlJizSj5Nt1XjVsKGOncY` project list (`5` team projects) |
+| **GitHub Actions CI** | `.github/workflows` on `13f1abda74816093887a1746743240a7b13b0801` | **PASS** | Run `47811240925` (`Backend AI proxy security tests`): `success`; Run `47811241172` (`Full project validation (Node 22 / Next.js 16.5.0)`): `success` |
+| **Render Staging Backend** | Service `srv-dc9ea4rm8hqs7394h6gg` (`https://jobpilot-pro-api-staging.onrender.com`) | **BLOCKED / UNHEALTHY** | Fresh probes on `/api/v1/health`, `/api/v1/ready`, and `/api/v1/version` all returned `HTTP=000` (`curl: (28) Operation timed out ... with 0 bytes received`); no Render API key, CLI, or dashboard credentials available |
+| **PostgreSQL Migrations** | Alembic head `e3f7a9c1b204` | **Verified Locally / Pending Cloud** | `39` tables, `49` FK constraints, `pg_dump -Fc` + `pg_restore` verified locally; cloud DB synchronization blocked on Render access |
+| **Chrome MV3 Extension** | `releases/ai-jobpilot-pro-v3.1.0.zip` | **Verified Artifact** | `369,997` bytes; SHA-256 `4e9f65cb5b41048cfc351e389a5c8f59f9f7d2e1db6488b34eb3d65af4050e19` matches `releases/ai-jobpilot-pro-v3.1.0.zip.sha256`; MV3 `3.1.0` Chrome-only |
 
-| Check | Status |
-|-------|--------|
-| Repository and branch | ✅ Verified (`feature/production-hardening` at `48a8dda`) |
-| Backend code | ✅ Verified and tested (45/45 tests) |
-| Dockerfile | ✅ Verified (`backend/Dockerfile` with `uvicorn app.main:app`) |
-| render.yaml | ✅ Verified |
-| Backend dependencies | ⚠️ 3 known vulnerabilities (ecdsa 0.19.2, python-jose 3.5.0) |
-| Backend URL config | ✅ Unified to `chrome.storage.sync` / `backendUrl` |
-| Dependency remediation | ✅ `python-jose>=3.4.0`, `ecdsa>=0.2.0` added to requirements |
+---
 
-### Public Endpoint Verification
+## 2. Frontend Build Integrity
 
-| Endpoint | Status |
-|----------|--------|
-| Backend public URL | 🚫 NOT VERIFIED (requires user to deploy) |
-| `/health` | ✅ Verifiable once deployed (45/45 tests pass) |
-| `/openapi.json` | ✅ 62 routes documented |
-| `/docs` | ✅ Swagger UI (verifiable once deployed) |
-| Authentication | ✅ Tested (45/45 tests) |
-| Protected routes | ✅ Tested (403 returned for missing auth) |
-| Database connectivity | ⏳ Pending (requires production deployment) |
-| Production database | 🚫 NOT VERIFIED (requires user to deploy) |
+- `frontend/.next` production build succeeded cleanly (`15/15` static routes) configured against `https://jobpilot-pro-api-staging.onrender.com` with **`FINAL_STATIC_LOCAL_HITS=0`** in `frontend/.next/static`.
+- `npm@10.9.2 ci --dry-run` verified lockfile reproducibility (`0` exit code).
 
-### Frontend Deployment Status
+---
 
-| Check | Status |
-|-------|--------|
-| Frontend production build | ✅ Passed (Next.js 15.3.3 → 15.5.29 fixed) |
-| Hardcoded localhost | ✅ None found |
-| API URL configuration | ✅ Uses `NEXT_PUBLIC_API_URL` |
-| Vercel Hobby | ⚠️ Non-commercial plan — commercial use requires upgrade or alternative |
+## 3. Required Operator Recovery Steps for Render (`srv-dc9ea4rm8hqs7394h6gg`)
 
-### Chrome Extension Deployment Status
-
-| Check | Status |
-|-------|--------|
-| Production build | ✅ Passed (6 production JS files) |
-| Manifest V3 | ✅ Valid |
-| Type check | ✅ Passed |
-| Backend URL config | ✅ Unified to `chrome.storage.sync` / `backendUrl` |
-| Package ZIP | ✅ `apps/extension/package/ai-jobpilot-pro-1.0.0.zip` |
-
-### Scheduler (GitHub Actions) Status
-
-| Check | Status |
-|-------|--------|
-| Workflow file | ✅ `.github/workflows/scheduler.yml` exists |
-| Workflow syntax | ✅ Valid YAML |
-| Schedule | ✅ Configured |
-| Authentication | ✅ Check for secret |
-| Execution history | 🚫 NOT VERIFIED (requires live run) |
-| Duplicate-run protection | ✅ Code reviewed |
-
-### Free-Tier Hosting Notes
-
-| Platform | Plan | Commercial Use | Limitation |
-|----------|------|----------------|------------|
-| Vercel | Hobby | ❌ No | Non-commercial use only |
-| Render | Free | ⚠️ Check terms | Free tier with 512MB RAM, sleeping after inactivity |
-| Neon | Free | ✅ Yes | 1GB storage, pooled connections |
-
-### Security Audit Summary
-
-| Finding | Severity | Status |
-|---------|----------|--------|
-| Next.js vulnerabilities (multiple) | Critical | ✅ Fixed (upgraded to 15.5.29) |
-| `ecdsa` 0.19.2 (PYSEC-2026-1325) | Medium | ✅ Fixed (added `ecdsa>=0.2.0` to requirements) |
-| `python-jose` 3.5.0 (PYSEC-2026-4298) | Medium | ✅ Fixed (upgraded to >=3.4.0) |
-| CORS misconfiguration | None found | ✅ Verified |
-| JWT issues | None found | ✅ Verified |
-| SSRF in AI proxy | Verified | ✅ Configured (upstream URL filtered) |
-
-### Deployment Checklist
-
-| Step | Status |
-|------|--------|
-| Backend code committed to GitHub | ✅ `48a8dda` |
-| Backend code pushed | ✅ Verified |
-| Frontend code committed to GitHub | ✅ Verified |
-| Extension code committed to GitHub | ✅ Verified |
-| Security fixes committed | ✅ `a07a8a8` |
-| Security fixes pushed | ✅ Verified |
-| Production deployment | 🚫 **Requires user action** |
-| Public endpoint testing | 🚫 **Requires user action** |
-| AI provider integration | 🔒 BLOCKED (no credentials) |
-| Chrome browser testing | 🚫 BLOCKED (requires manual setup) |
-| Scheduler execution test | ⏳ Pending |
-
-### Plan Summary
-
-1. ✅ All code fixes committed and pushed (backend + extension + dependencies)
-2. ✅ Security audit completed (3 vulnerabilities found and remediated)
-3. ✅ Next.js upgraded (15.3.3 → 15.5.29)
-4. ✅ Frontend production build passing
-5. ⏳ Deploy backend to Render (requires user)
-6. ⏳ Deploy frontend to Vercel (requires user)
-7. ⏳ Configure environment variables (requires user)
-8. ⏳ Run live database migration test
-9. ⏳ Run live end-to-end acceptance test
-10. ⏳ Run scheduler execution test
-
-### Final Classification
-
-**INTEGRATION VERIFIED** (partial) — Code, tests, and builds verified. Production deployment pending.
+1. Open Render dashboard for `srv-dc9ea4rm8hqs7394h6gg` (workspace `tea-daaqqie7bikc73flqap0`), inspect runtime/deploy failure logs, and confirm why requests time out at `0` bytes.
+2. Verify runtime environment variables: `DATABASE_URL` (Neon Postgres), `SECRET_KEY`, `RESUME_ENCRYPTION_KEY`, `OAUTH_ENCRYPTION_KEY`, `BACKEND_CORS_ORIGINS`, and `REDIS_URL`.
+3. Attach persistent disk at `/app/data/artifacts` (or configure object storage) and run `alembic upgrade head` (`e3f7a9c1b204`).
+4. Verify HTTP `200 OK` from `/api/v1/health`, `/api/v1/ready`, and `/api/v1/version` matching the latest `feature/production-hardening` commit SHA, then run end-to-end smoke validation from `job-auto-fill-frontend`.

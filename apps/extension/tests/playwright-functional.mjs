@@ -116,7 +116,7 @@ async function sendMsg(message) {
 
 async function openFixtureUrl(url, waitMs = 600) {
   const p = await ctx.newPage();
-  await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+  await p.goto(url, { waitUntil: 'load', timeout: 15000 });
   await p.waitForTimeout(waitMs);
   return p;
 }
@@ -660,7 +660,16 @@ try {
     const tab = await openFixtureUrl(url, 600);
     const out = await popup.evaluate(async (tabUrl) => {
       const tabs = await chrome.tabs.query({ url: tabUrl });
-      const ctx = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_PAGE_CONTEXT' });
+      let ctx = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          ctx = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_PAGE_CONTEXT' });
+          break;
+        } catch (err) {
+          if (attempt === 5) throw err;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
       const scan = await chrome.tabs.sendMessage(tabs[0].id, { type: 'JOBPILOT_SCAN_FIELDS' });
       return { adapter: ctx?.data?.adapter?.id, fields: (Array.isArray(scan?.data) ? scan.data : (scan?.fields || [])).length };
     }, url);
