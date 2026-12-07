@@ -296,13 +296,12 @@ export function parseResume(text: string): ParsedResume {
 
 /** Parse PDF file (browser context) */
 export async function parsePDF(file: File): Promise<string> {
-  // Dynamic import to avoid SSR issues
+  // Dynamic import to avoid SSR issues; never load remote worker scripts in MV3.
   const pdfjsLib = await import("pdfjs-dist");
-  const workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
-  pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "";
 
   const arrayBuffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer, disableWorker: true } as any).promise;
   let fullText = "";
 
   for (let i = 1; i <= pdf.numPages; i++) {

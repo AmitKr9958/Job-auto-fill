@@ -1,7 +1,7 @@
 # JobPilot Pro — ATS Compatibility Matrix
 
-**Extension Release:** `releases/ai-jobpilot-pro-v3.1.0.zip` (362,972 bytes; Manifest `3.0.0`, Google Chrome MV3 only)  
-**SHA-256:** `03d799a952c31ccce93019b1d29bfbbf62dd65feb1084192fb31dc54e546389c`  
+**Extension Release:** `releases/ai-jobpilot-pro-v3.1.0.zip` (367,799 bytes; Manifest `3.0.0`, Google Chrome MV3 only)  
+**SHA-256:** `7053485f510595ebaadd1a41ab9ad3295c268681c6cb44762068ec8a12aae549`  
 **Adapter Definitions:** [ats-adapters.ts](file:///C:/Users/amitk/jobpilot-pro/apps/extension/src/lib/ats-adapters.ts)  
 **Verification Basis:** Synthetic HTML fixture scanning, autofill DOM state verification, Shadow DOM, same-origin iframe, cross-origin frame disclosure, ARIA combobox checks, and static no-submit guarantees (`unit.mjs`, `unit-universal-engine.mjs`, `run-chrome-cdp.mjs`).
 

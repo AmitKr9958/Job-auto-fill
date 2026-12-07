@@ -646,3 +646,124 @@ def test_hosted_consent_required_across_all_ai_routes(client, test_db, monkeypat
     r_opt = client.post(f"/api/v1/resumes/{res_id}/optimize", json={"job_title": "Analyst", "job_description": "SQL"}, headers=headers)
     r_chat = client.post("/api/v1/ai/chat/completions", json={"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": "hi"}]}, headers=headers)
     assert (r_cl.status_code, r_sc.status_code, r_opt.status_code, r_chat.status_code) == (403, 403, 403, 403)
+
+
+def test_health_readiness_separation_and_request_id(monkeypatch):
+    import importlib
+
+    from backend.app.main import app
+
+    health_mod = importlib.import_module("backend.app.api.health_router")
+
+    client = TestClient(app)
+    r_health = client.get("/api/v1/health", headers={"X-Request-ID": "trace-abc-123"})
+    assert r_health.status_code == 200
+    assert r_health.headers.get("X-Request-ID") == "trace-abc-123"
+    hb = r_health.json()
+    assert hb["app_status"] == "ok"
+    assert hb["readiness"] == "ready"
+    assert hb["database"] == "ok"
+
+    # Malicious / malformed correlation header must be replaced cleanly.
+    r_ready = client.get("/api/v1/ready", headers={"X-Request-ID": "bad\nheader"})
+    assert r_ready.status_code == 200
+    assert r_ready.headers.get("X-Request-ID") != "bad\nheader"
+    assert r_ready.json()["status"] == "ready"
+
+    # When DB readiness fails, /health keeps HTTP 200 liveness while /ready returns 503.
+    monkeypatch.setattr(health_mod, "_db_ok", lambda _db: False)
+    r_deg = client.get("/api/v1/health")
+    assert r_deg.status_code == 200
+    assert r_deg.json()["app_status"] == "ok"
+    assert r_deg.json()["readiness"] == "degraded"
+    assert r_deg.json()["database"] == "unavailable"
+
+    r_unready = client.get("/api/v1/ready")
+    assert r_unready.status_code == 503
+    assert r_unready.json()["status"] == "not_ready"
+    assert r_unready.json()["database"] == "unavailable"
+
+
+def test_dsn_rewrite_submit_gate_and_ai_guard_fixes(client, test_db, monkeypatch):
+    from backend.app.config import settings
+    from backend.app.core import rate_limit
+    from backend.app.services import ai as ai_svc, ai_providers
+    from backend.app import models
+
+    # 1. Neutral screening template must not fabricate skills or experience
+    answers = ai_svc._template_screening_answers("Platform Engineer", {"skills": []}, ["Why you?"])
+    assert len(answers) == 1
+    assert "several years" not in answers[0].lower()
+    assert "analytics" not in answers[0].lower()
+    assert "template draft" in answers[0].lower()
+
+    # 2. Host-based OpenRouter :free check holds even if AI_PROVIDER="openai"
+    monkeypatch.setattr(settings, "AI_PROVIDER", "openai")
+    monkeypatch.setattr(settings, "AI_BASE_URL", "https://openrouter.ai/api/v1")
+    monkeypatch.setattr(settings, "AI_PROXY_ALLOWED_HOSTS", "openrouter.ai")
+    monkeypatch.setattr(settings, "AI_API_KEY", "sk-test-openrouter")
+    monkeypatch.setattr(settings, "AI_MODEL", "openai/gpt-4o-mini")
+    ok_dest, _ = ai_providers.is_trusted_destination()
+    assert ok_dest is False
+    ok_mod, _ = ai_providers.validate_openrouter_model("openai/gpt-4o-mini")
+    assert ok_mod is False
+
+    # 3. Rate-limit FIFO fallback under 2-hit saturation preserves new attacker tracking
+    rate_limit.clear_all()
+    orig_max = rate_limit._MAX_KEYS
+    monkeypatch.setattr(rate_limit, "_MAX_KEYS", 10)
+    for i in range(6):
+        rate_limit.record_failure(f"flood{i}@example.com", f"10.0.0.{i}", scope="login")
+        rate_limit.record_failure(f"flood{i}@example.com", f"10.0.0.{i}", scope="login")
+    for _ in range(10):
+        rate_limit.record_failure("victim@example.com", "10.0.9.9", scope="login")
+    assert rate_limit.is_limited("victim@example.com", "10.0.9.9", scope="login") is True
+    rate_limit.clear_all()
+    monkeypatch.setattr(rate_limit, "_MAX_KEYS", orig_max)
+
+    # 4. Human-confirmation submission gate on POST/PUT /applications and POST /event + /ai/test consent
+    reg_body = _register(client, f"submitgate_{os.getpid()}@example.com")
+    headers = {"Authorization": f"Bearer {reg_body['access_token']}"}
+    db = test_db()
+    try:
+        j = models.Job(
+            source="arbeitnow",
+            title="QA Engineer",
+            location="Remote",
+            remote_allowed=True,
+            job_description="SQL QA",
+            url=f"https://example.com/jobs/submitgate-{os.getpid()}",
+        )
+        db.add(j)
+        db.commit()
+        db.refresh(j)
+        job_id = j.id
+    finally:
+        db.close()
+
+    bad_create = client.post("/api/v1/applications", json={"job_id": job_id, "status": "Applied"}, headers=headers)
+    assert bad_create.status_code == 409
+
+    ok_create = client.post("/api/v1/applications", json={"job_id": job_id, "status": "Review Required"}, headers=headers)
+    assert ok_create.status_code == 201
+    app_id = ok_create.json()["id"]
+
+    bad_put = client.put(f"/api/v1/applications/{app_id}", json={"status": "Applied"}, headers=headers)
+    assert bad_put.status_code == 409
+
+    bad_evt = client.post(
+        f"/api/v1/applications/{app_id}/event",
+        json={"event_type": "submitted", "payload": {"human_confirmed": True}},
+        headers=headers,
+    )
+    assert bad_evt.status_code == 403
+
+    # Hosted /ai/test rejects without explicit hosted_consent
+    monkeypatch.setattr(settings, "AI_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "AI_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(settings, "AI_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setattr(settings, "AI_ALLOWED_MODELS", "openai/gpt-oss-20b")
+    monkeypatch.setattr(settings, "AI_PROXY_ALLOWED_HOSTS", "api.groq.com")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-groq-key")
+    r_test = client.post("/api/v1/ai/test", json={}, headers=headers)
+    assert r_test.status_code == 403

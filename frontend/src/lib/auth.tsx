@@ -19,18 +19,18 @@ import {
   storeSession,
   type SessionUser,
 } from "./api";
-import { setCompanionToken } from "./extension-bridge";
+import { setCompanionToken, setHostedAIConsent } from "./extension-bridge";
 
 function isTokenExpired(token: string): boolean {
   try {
     const parts = token.split(".");
-    if (parts.length !== 3) return false;
+    if (parts.length !== 3) return true;
     const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const payload = JSON.parse(atob(base64)) as { exp?: number };
-    if (typeof payload.exp !== "number") return false;
+    if (typeof payload.exp !== "number") return true;
     return payload.exp * 1000 <= Date.now() + 5_000;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -78,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSession();
     resetExpiredRedirect();
     setCompanionToken("");
+    setHostedAIConsent(false);
     setExpiredRedirect(false);
     setUser(null);
     router.replace("/login");
@@ -146,6 +147,6 @@ export function useRequireAuth() {
         router.replace(`/login?next=${next}`);
       }
     }
-  }, [auth.ready, auth.user, pathname, router]);
+  }, [auth.ready, auth.user, auth.expiredRedirect, pathname, router]);
   return auth;
 }

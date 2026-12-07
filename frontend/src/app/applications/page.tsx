@@ -160,19 +160,22 @@ function ApplicationsContent() {
       item.reviewed,
       item.created_at,
     ]);
+    const escapeCsvCell = (value: unknown) => {
+      const s = String(value ?? "");
+      const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const csv = [header, ...rows]
-      .map((row) =>
-        row
-          .map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`)
-          .join(","),
-      )
+      .map((row) => row.map(escapeCsvCell).join(","))
       .join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = "jobpilot-applications.csv";
+    document.body.appendChild(anchor);
     anchor.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(anchor);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
 
   const filtered = useMemo(
@@ -397,7 +400,7 @@ function ApplicationsContent() {
                   onClick={() => void submit(application)}
                   disabled={
                     busyId === application.id ||
-                    application.status === "Applied" ||
+                    (application.status === "Applied" && Boolean(application.submission_date)) ||
                     !application.reviewed
                   }
                   className={buttonPrimary}

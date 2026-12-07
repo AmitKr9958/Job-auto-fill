@@ -21,6 +21,7 @@ def list_search_history(current: dict = Depends(dependency.get_current_user), db
         db.query(models.JobSearchHistory)
         .filter(models.JobSearchHistory.user_id == current["user"].id)
         .order_by(models.JobSearchHistory.created_at.desc())
+        .limit(100)
         .all()
     )
 
@@ -55,6 +56,7 @@ def list_saved_searches(current: dict = Depends(dependency.get_current_user), db
             models.SavedSearch.is_deleted != True,  # noqa: E712
         )
         .order_by(models.SavedSearch.created_at.desc())
+        .limit(100)
         .all()
     )
 

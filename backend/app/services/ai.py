@@ -922,14 +922,18 @@ def _format_screening_prompt(job_title, job_description, profile, questions):
 
 
 def _template_screening_answers(job_title, profile, questions):
-    years = profile.get("relevant_experience_years", "several")
-    skills = profile.get("skills", []) or []
-    top = skills[0] if skills else "analytics"
-    return [
-        f"I have {years} years of relevant experience and strong hands-on {top} "
-        f"skills, which align with the core requirements of this role."
-        for _ in questions
-    ]
+    years = profile.get("relevant_experience_years")
+    skills = [str(s) for s in (profile.get("skills", []) or []) if s]
+    parts = ["[Template draft — AI provider unavailable; customize before use]"]
+    if isinstance(years, (int, float)):
+        parts.append(f"Relevant experience recorded on profile: {years} years.")
+    if skills:
+        parts.append(f"Profile skills include {', '.join(skills[:5])}.")
+    parts.append(
+        f"Review and tailor this answer for the {job_title or 'target'} role using only verified experience."
+    )
+    fallback = " ".join(parts)
+    return [fallback for _ in questions]
 
 
 def _split_answers(text: str, expected: int) -> List[str]:

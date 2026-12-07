@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 
@@ -112,9 +114,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    raw_id = request.headers.get("X-Request-ID", "").strip()
+    req_id = raw_id if _REQUEST_ID_RE.match(raw_id) else secrets.token_hex(8)
+    request.state.request_id = req_id
+    started = time.monotonic()
     response = await call_next(request)
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    response.headers.setdefault("X-Request-ID", req_id)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -123,12 +134,22 @@ async def security_headers(request: Request, call_next):
     )
     if request.url.path.startswith("/api/v1/") and request.url.path not in {
         "/api/v1/health",
+        "/api/v1/ready",
         "/api/v1/version",
     }:
         response.headers.setdefault("Cache-Control", "no-store")
     if _IS_DEPLOYED_ENV:
         response.headers.setdefault(
             "Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload"
+        )
+    if response.status_code >= 500:
+        logger.warning(
+            "HTTP %s method=%s path=%s request_id=%s duration_ms=%s",
+            response.status_code,
+            request.method,
+            request.url.path,
+            req_id,
+            elapsed_ms,
         )
     return response
 
@@ -170,6 +191,23 @@ app.include_router(tasks_router, prefix="/api/v1/tasks", tags=["Tasks"])
 @app.exception_handler(security.PolicyViolation)
 async def policy_handler(request, exc):
     return JSONResponse(status_code=403, content={"detail": str(exc), "code": "policy_violation"})
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    req_id = getattr(request.state, "request_id", None) or secrets.token_hex(8)
+    logger.error(
+        "Unhandled %s on %s %s request_id=%s",
+        type(exc).__name__,
+        request.method,
+        request.url.path,
+        req_id,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "request_id": req_id},
+        headers={"X-Request-ID": req_id},
+    )
 
 
 @app.get("/", include_in_schema=False)

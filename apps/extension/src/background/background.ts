@@ -17,7 +17,7 @@ import {
   PROVIDERS, discoverModels, getProvider, friendlyError, classifyAIError,
 } from "../lib/providers";
 import {
-  getAIConfig, saveAIConfig, getUsage, summarizeUsage, generateWithRouter,
+  defaultConfig, getAIConfig, saveAIConfig, getUsage, summarizeUsage, generateWithRouter,
   resolveTarget, TASKS, type Task, type AIConfig,
 } from "../lib/ai-router";
 import { listCredentialMeta, putCredential, deleteCredential, getCredential, redactSecrets, getAllCredentialsForRedaction } from "../lib/credentials";
@@ -43,12 +43,18 @@ function isExtensionUiSender(sender: chrome.runtime.MessageSender): boolean {
 function assertSafeBackendUrl(rawUrl: string): string {
   const cleaned = String(rawUrl || "").trim().replace(/\/+$/, "");
   const parsed = new URL(cleaned);
-  const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname);
+  if (parsed.username || parsed.password) {
+    throw new Error("Endpoint URL must not embed credentials.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host);
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
     throw new Error("Backend URL must use HTTPS (plain HTTP is allowed only for localhost).");
   }
   return cleaned;
 }
+
+const PRIVILEGED_V2_UI_TYPES = new Set(["V3_JOB_CLEAR", "V3_JOB_DELETE"]);
 
 // ─── Message Handler ───
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -66,6 +72,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // v2.0 Command Center engines — additive, no v1 behaviour changed.
   if (isV2Message(message.type)) {
+    if (PRIVILEGED_V2_UI_TYPES.has(message.type) && !isExtensionUiSender(sender)) {
+      sendResponse({ type: "ERROR", success: false, error: "Forbidden: privileged storage action requires extension UI origin." });
+      return true;
+    }
     handleV2Message(message, sendResponse);
     return true;
   }
@@ -109,10 +119,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true; // async handler
 
     case "JOBPILOT_GET_ALL_JOBS":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: requires extension UI origin." });
+        return true;
+      }
       handleGetAllJobs(message, sendResponse);
       return true; // async handler
 
     case "JOBPILOT_GET_APPLICATIONS":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: requires extension UI origin." });
+        return true;
+      }
       handleGetApplications(message, sendResponse);
       return true; // async handler
 
@@ -175,6 +193,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     // ── AI Model Manager ──────────────────────────────────────────────────
     case "AI_GET_STATE":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: AI state requires extension UI origin." });
+        return true;
+      }
       handleAIGetState(message, sendResponse);
       return true;
 
@@ -203,14 +225,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case "AI_DISCOVER_MODELS":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: model discovery requires extension UI origin." });
+        return true;
+      }
       handleAIDiscoverModels(message, sendResponse);
       return true;
 
     case "AI_TEST_CONNECTION":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: connection tests require extension UI origin." });
+        return true;
+      }
       handleAITestConnection(message, sendResponse);
       return true;
 
     case "AI_GENERATE":
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: direct AI generation requires extension UI origin." });
+        return true;
+      }
       handleAIGenerate(message, sendResponse);
       return true;
 
@@ -219,8 +253,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case "JOBPILOT_SYNC_WITH_BACKEND":
-          handleSyncWithBackend(message, sendResponse);
-          return true; // Async response
+      if (!isExtensionUiSender(sender)) {
+        sendResponse({ type: "ERROR", success: false, error: "Forbidden: backend sync requires extension UI origin." });
+        return true;
+      }
+      handleSyncWithBackend(message, sendResponse);
+      return true; // Async response
 
     case "JOBPILOT_BRIDGE_PING":
       sendResponse({ success: true, data: { extensionId: chrome.runtime.id, version: chrome.runtime.getManifest().version } });
@@ -293,10 +331,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return true;
 
         case "PROFILE_EXPORT":
+          if (!isExtensionUiSender(sender)) {
+            sendResponse({ type: "ERROR", success: false, error: "Forbidden: export requires extension UI origin." });
+            return true;
+          }
           handleProfileExport(sendResponse);
           return true;
 
         case "PROFILE_IMPORT":
+          if (!isExtensionUiSender(sender)) {
+            sendResponse({ type: "ERROR", success: false, error: "Forbidden: import requires extension UI origin." });
+            return true;
+          }
           handleProfileImport(message, sendResponse);
           return true;
 
@@ -326,10 +372,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return true;
 
         case "ANSWER_LIBRARY_EXPORT":
+          if (!isExtensionUiSender(sender)) {
+            sendResponse({ type: "ERROR", success: false, error: "Forbidden: export requires extension UI origin." });
+            return true;
+          }
           handleAnswerLibraryExport(sendResponse);
           return true;
 
         case "ANSWER_LIBRARY_IMPORT":
+          if (!isExtensionUiSender(sender)) {
+            sendResponse({ type: "ERROR", success: false, error: "Forbidden: import requires extension UI origin." });
+            return true;
+          }
           handleAnswerLibraryImport(message, sendResponse);
           return true;
 
@@ -387,10 +441,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return true;
 
         case "APPLICATION_EXPORT":
+          if (!isExtensionUiSender(sender)) {
+            sendResponse({ type: "ERROR", success: false, error: "Forbidden: export requires extension UI origin." });
+            return true;
+          }
           handleApplicationExport(sendResponse);
           return true;
 
         case "APPLICATION_IMPORT":
+          if (!isExtensionUiSender(sender)) {
+            sendResponse({ type: "ERROR", success: false, error: "Forbidden: import requires extension UI origin." });
+            return true;
+          }
           handleApplicationImport(message, sendResponse);
           return true;
 
@@ -670,6 +732,14 @@ async function handleAIGetState(_message: any, sendResponse: (response: any) => 
 async function handleAISaveConfig(message: any, sendResponse: (response: any) => void) {
   try {
     if (!message.config || typeof message.config !== "object") throw new Error("Invalid configuration");
+    const providers = (message.config as any).providers;
+    if (providers && typeof providers === "object") {
+      for (const pc of Object.values(providers) as any[]) {
+        if (pc && typeof pc === "object" && typeof pc.baseUrl === "string" && pc.baseUrl.trim()) {
+          assertSafeBackendUrl(pc.baseUrl);
+        }
+      }
+    }
     await saveAIConfig(message.config);
     sendResponse({ type: "AI_CONFIG_SAVED", success: true, data: safeConfig(message.config) });
   } catch (error) {
@@ -722,6 +792,7 @@ async function handleAIDiscoverModels(message: any, sendResponse: (response: any
       const body = await response.json();
       result = { models: Array.isArray(body.models) ? body.models : [], status: "connected", message: "Models loaded through the authenticated backend gateway." };
     } else {
+      if (pc.baseUrl) assertSafeBackendUrl(String(pc.baseUrl));
       const apiKey = await getCredential(providerId);
       result = await discoverModels(descriptor, { baseUrl: pc.baseUrl, apiKey });
     }
@@ -996,7 +1067,20 @@ async function handleBridgeAIChat(message: any, sendResponse: (response: any) =>
       sendResponse({ success: false, error: "Prompt is required." });
       return;
     }
-    const result = await generateWithRouter(task, system, user);
+    const hostedConsent = payload?.hostedConsent === true;
+    const baseCfg = await getAIConfig();
+    const safeCfg: AIConfig = hostedConsent
+      ? baseCfg
+      : {
+          ...baseCfg,
+          activeProvider: "ollama",
+          allowPaid: false,
+          ollamaMode: "local",
+          fallbackProvider: null,
+          taskModels: defaultConfig().taskModels,
+          taskFallbacks: {},
+        };
+    const result = await generateWithRouter(task, system, user, safeCfg);
     sendResponse({
       success: result.success,
       data: result.success

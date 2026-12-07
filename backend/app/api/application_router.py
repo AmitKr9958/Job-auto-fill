@@ -7,7 +7,7 @@ from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import models, schemas, services
 from ..core import dependency
@@ -49,12 +49,13 @@ def upcoming_reminders(
 ):
     return (
         db.query(models.Application)
+        .options(joinedload(models.Application.job).joinedload(models.Job.company))
         .filter(
             models.Application.user_id == current["user"].id,
-            models.Application.is_deleted != True,  # noqa: E712
             models.Application.reminder_at.isnot(None),
         )
         .order_by(models.Application.reminder_at.asc())
+        .limit(100)
         .all()
     )
 
@@ -88,6 +89,11 @@ def create_application(
             status_code=409,
             detail="An application record already exists for this job",
         )
+    if payload.status == "Applied" and not payload.reviewed:
+        raise HTTPException(
+            status_code=409,
+            detail="Review the application and confirm via /submit?confirm=true before marking Applied",
+        )
     application = services.application_create(db, current["user"].id, payload)
     db.flush()
     services.application_create_event(
@@ -120,6 +126,14 @@ def update_application(
         raise HTTPException(status_code=404, detail="Application not found")
     previous_status = application.status
     previous_reviewed = bool(application.reviewed)
+    effective_reviewed = (
+        bool(payload.reviewed) if payload.reviewed is not None else previous_reviewed
+    )
+    if payload.status == "Applied" and not effective_reviewed:
+        raise HTTPException(
+            status_code=409,
+            detail="Mark the application as reviewed and confirm via /submit?confirm=true before setting Applied",
+        )
     updated = services.application_update(db, application, payload)
     changes: dict[str, object] = {}
     if payload.status is not None and payload.status != previous_status:
@@ -195,6 +209,7 @@ def list_events(
         db.query(models.ApplicationEvent)
         .filter(models.ApplicationEvent.application_id == app_id)
         .order_by(models.ApplicationEvent.id.desc())
+        .limit(200)
         .all()
     )
     return [schemas.ApplicationEventRead.model_validate(event) for event in events]
@@ -210,6 +225,11 @@ def create_event(
     application = services.application_get_by_id(db, current["user"].id, app_id)
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
+    if (payload.event_type or "").strip().lower() == "submitted":
+        raise HTTPException(
+            status_code=403,
+            detail="Submission audit events can only be created via PUT /applications/{id}/submit?confirm=true",
+        )
     event = services.application_create_event(
         db, app_id, payload.event_type, payload.payload
     )

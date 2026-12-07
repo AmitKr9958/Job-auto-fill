@@ -229,12 +229,18 @@ function ResumeContent() {
         method: "PUT",
         body: JSON.stringify({
           ...profile,
-          total_experience_years: profile.total_experience_years
-            ? Number(profile.total_experience_years)
-            : null,
-          relevant_experience_years: profile.relevant_experience_years
-            ? Number(profile.relevant_experience_years)
-            : null,
+          total_experience_years:
+            profile.total_experience_years === null ||
+            profile.total_experience_years === undefined ||
+            (profile.total_experience_years as unknown as string) === ""
+              ? null
+              : Number(profile.total_experience_years),
+          relevant_experience_years:
+            profile.relevant_experience_years === null ||
+            profile.relevant_experience_years === undefined ||
+            (profile.relevant_experience_years as unknown as string) === ""
+              ? null
+              : Number(profile.relevant_experience_years),
         }),
       });
       setNotice("Profile saved.");

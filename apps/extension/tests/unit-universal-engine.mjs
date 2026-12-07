@@ -52,6 +52,8 @@ await test("field-classifier: sensitive EEO/visa/work-auth fields flagged for ap
   assert.equal(classifier.isSensitiveField("ethnicity"), true);
 
   const regular = classifier.classifyField({ label: "Full Name", name: "fullName", autocomplete: "name" });
+  assert.equal(classifier.isSensitiveField({ label: "Field", autocomplete: "new-password" }), true);
+  assert.equal(classifier.isSensitiveField({ label: "DOB", autocomplete: "bday" }), true);
   assert.equal(regular.semantic, "fullName");
   assert.equal(regular.needsApproval, false);
 });
@@ -136,6 +138,7 @@ await test("bundle security: dist JS contains no chrome.storage.sync calls, .sub
     assert.ok(!/storage\.sync\.set|storage\.sync\.get/.test(src), `${f} still accesses chrome.storage.sync`);
     assert.ok(!/Power BI Developer/.test(src) || f.includes("unit"), `${f} contains hardcoded personal headline`);
     assert.ok(!/\.submit\(\)/.test(src), `${f} calls form.submit()`);
+    assert.ok(!/cdnjs\.cloudflare\.com/i.test(src), `${f} references remote CDN script URL`);
   }
 });
 

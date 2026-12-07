@@ -16,6 +16,7 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -38,8 +39,15 @@ export default function SignupPage() {
       return;
     }
     setBusy(true);
+    setNotice("");
     try {
       const session = await registerRequest(email.trim(), password, fullName.trim());
+      if (!session.access_token) {
+        setNotice(
+          "Account created. Verify your email address using the verification link or token sent to your inbox before signing in.",
+        );
+        return;
+      }
       auth.signIn(session.access_token, session.user);
       router.replace("/overview");
     } catch (err) {
@@ -119,6 +127,12 @@ export default function SignupPage() {
               className={inputClass}
             />
           </label>
+
+          {notice ? (
+            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800" role="status">
+              {notice}
+            </p>
+          ) : null}
 
           {error ? (
             <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">

@@ -7,16 +7,22 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import and_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import models, schemas
 from ..config import settings
 
 
 def application_list_by_user(db: Session, user_id: int, page: int = 1, page_size: int = 50) -> Tuple[List[models.Application], int]:
-    q = db.query(models.Application).filter(models.Application.user_id == user_id)  # noqa: E712
-    total = q.count()
-    return q.offset((page - 1) * page_size).limit(page_size).all(), total
+    base_q = db.query(models.Application).filter(models.Application.user_id == user_id)
+    total = base_q.count()
+    items = (
+        base_q.options(joinedload(models.Application.job).joinedload(models.Job.company))
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return items, total
 
 
 def application_get_by_id(db: Session, user_id: int, application_id: int) -> Optional[models.Application]:
@@ -105,7 +111,8 @@ def automation_task_create(db: Session, user_id: int, task_type: str, payload_js
 
 
 def automation_log_add(db: Session, task_id: int, level: str, message: str, payload: Optional[Dict] = None) -> models.AutomationLog:
-    log = models.AutomationLog(task_id=task_id, level=level, message=message, payload_json=payload)
+    encoded = json.dumps(payload) if isinstance(payload, dict) else payload
+    log = models.AutomationLog(task_id=task_id, level=level, message=message, payload_json=encoded)
     db.add(log)
     return log
 

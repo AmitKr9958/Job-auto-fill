@@ -1,60 +1,30 @@
-# Production Readiness Baseline — JobPilot Pro
+# JobPilot Pro — Production Readiness Baseline
 
-**Audit Date:** 2026-12-05
-**Repository:** `https://github.com/AmitKr9958/Job-auto-fill`
-**Branch:** `feature/production-hardening`
-**Base Commit:** `94c348f6d993a880839b513e1cdff56307c194f8` (+ local uncommitted working-tree changes)
-**Default Remote Branch:** `github/publish-job-auto-fill` (unchanged)
+**Audit Date:** 2026-12-07 (IST)  
+**Repository:** `https://github.com/AmitKr9958/Job-auto-fill`  
+**Local Path:** `C:\Users\amitk\jobpilot-pro`  
+**Active Branch:** `feature/production-hardening` (`main` untouched at `7ac367e`)  
+**Phase 1 Starting Checkpoint Verified:** `c10e9f4f8c223637dae148b247d85a2c852f2562` (matching `origin/feature/production-hardening`)  
+**Pre-Existing Untracked Work Preserved:** `scripts/qa_*`, `scripts/route_diff.py`, `tmp/*`
 
-## 1. Baseline Verification Snapshot
+---
 
-| Component | Baseline Result | Notes |
-|---|---|---|
-| Backend `pytest app/tests -q` (SQLite) | **113 passed, 4 skipped, 0 failed** (97.08s) | 3 live-AI skips (`RUN_AI_LIVE=1`), 1 Postgres module skip (`RUN_POSTGRES_TESTS=1`) |
-| Backend Postgres Integration (`test_postgres_integration.py`) | **11 passed, 0 failed** (35.32s) | Executed against local PostgreSQL 17 `jobpilot_test` |
-| Backend Regression Tests (`test_regressions.py`) | **6 passed, 0 failed** (4.82s) | Covers uncommitted `saved_jobs`, `match.py`, `job.py`, `application_router.py` |
-| Live Job Discovery (`test_job_discovery.py` + direct API) | **12 passed**; Arbeitnow (`300` rows) & Remotive (`16` rows) live | Adzuna requires free `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` |
-| `pip-audit` (backend `.venv`) | **0 vulnerabilities** | Clean |
-| Frontend `tsc --noEmit` | **0 errors** | Clean |
-| Frontend `npm run build` | **PASS** (`next build`, Next.js 16.5.0, 10 routes) | Clean |
-| Frontend `npm run lint` | **FAIL** | `next lint` fails on Next.js 16.5 (`Invalid project directory: .../frontend/lint`) |
-| Frontend `npm audit --audit-level=high` | **0 vulnerabilities** | Clean |
-| Extension (`apps/extension`) `npm run build` | **PASS** (6 MV3 bundles emitted) | Clean |
-| Extension `npm audit --audit-level=high` | **0 vulnerabilities** | Clean |
-| Render Staging (`jobpilot-pro-api-staging.onrender.com`) | **200 OK** (`/api/v1/health`, `/api/v1/version`) | Serving `94c348f`, `srv-dc9ea4rm8hqs7394h6gg`, `database: ok` (sleeps on idle) |
-| Vercel Frontend (`jobpilot-pro.vercel.app`) | **WRONG APP** | Confirmed `safeintel.net` Pages/App router app, not this repo |
-| Local Ollama (`127.0.0.1:11434`) | **Running (`0.40.20`)** | Models present: `qwen2.5:3b`, `qwen3.5:0.8b`, `qwen3.5:2b`, `qwen3.5:4b`, `gemma4:12b`, `nemotron-3-ultra:cloud` |
+## 1. System Architecture
+- **Backend (`backend/app`):** FastAPI + SQLAlchemy + Alembic (`39` PostgreSQL tables, revision `a1b2c3d4e5f6`) + optional APScheduler + Redis-capable rate-limiter / JTI blocklist + AES-256-GCM encryption (`JPR1` resumes, `enc:v1` OAuth tokens).
+- **Local AI Companion (`backend/app/companion.py`):** Loopback `127.0.0.1:11435` bridge translating OpenAI-style `/v1/chat/completions` to Ollama `/api/chat` (`think: false`), exact origin allowlist, Bearer token auth.
+- **Web Frontend (`frontend/`):** Next.js `16.5.0` (App Router, Turbopack, TypeScript), React `19.3.1`, Tailwind CSS `v4`, routes `/`, `/login`, `/signup`, `/overview`, `/jobs`, `/resume`, `/applications`, `/settings`, `error.tsx`, `not-found.tsx`.
+- **Chrome MV3 Extension (`apps/extension/`):** Chrome-only MV3 (`manifest_version: 3`, version `3.0.0`, release archive `releases/ai-jobpilot-pro-v3.1.0.zip`), `popup`, `side_panel`, `dashboard`, `ai-settings`, background SW, universal DOM + Shadow DOM + same-origin iframe engine.
+- **Deployment Targets:** Vercel `job-auto-fill-frontend` (`prj_8yqrIgiaoXmZelayiblX5VZ0j2sH`), Render `srv-dc9ea4rm8hqs7394h6gg` (`https://jobpilot-pro-api-staging.onrender.com`), GitHub Actions (`full-project-validation.yml`, `backend-ai-proxy.yml`, `scheduler.yml`). Protected separate app `jobpilot-pro.vercel.app` is untouched.
 
-## 2. Severity-Ranked Defects Identified
+---
 
-### CRITICAL
-1. **Production `SECRET_KEY` lacks fail-closed startup check** (`backend/app/config.py:38`, `backend/app/main.py:40-45`) — Default dev key is accepted even when `ENVIRONMENT=production`.
-2. **Client-spoofable `X-Forwarded-For` login throttle** (`backend/app/api/auth_router.py:20-27`) — Uncommitted edit takes left-most `X-Forwarded-For` entry, letting attackers spoof fresh IPs to bypass the 8-attempt brute-force lock. Needs right-hand proxy hop handling + per-email throttle.
-3. **Extension storage key mismatch (`sync` vs `local`)** (`apps/extension/src/ai-settings/ai-settings.tsx:142-144` vs `ai-router.ts:179-182`, `ai-client.ts:105-106`) — Remote Render backend URL saved in AI Settings is ignored by the router/client, which always reads `chrome.storage.local` and falls back to `http://localhost:8000`.
-4. **Extension Ollama model mismatch (`gemma4:12b` vs `qwen2.5:3b`)** (`apps/extension/src/lib/providers.ts:37`, `ai-client.ts:45,246`, `storage.ts:108`) — Causes HTTP 400 rejection from backend `/api/v1/ai/chat/completions` (`AI_MODEL=qwen2.5:3b`).
-5. **Extension job sync omits Auth JWT & misparses paginated response** (`apps/extension/src/background/background.ts:864-880,1084-1094`, `popup/popup.tsx:128-135`) — Sends unauthenticated `GET /api/v1/jobs` (401) and treats `{ items: [...] }` as an array.
-6. **No secure Frontend <-> Extension <-> Local Ollama bridge** (`frontend/next.config.js:12-21`, `apps/extension/public/manifest.json`) — Vercel frontend cannot reach user's home `127.0.0.1:11434` via Render, and has no extension/companion bridge.
-
-### HIGH
-7. **Uncommitted migration `f4b8d2e6c910_fix_saved_job_uniqueness.py` breaks SQLite and non-fresh Postgres** — `op.create_unique_constraint` raises `NotImplementedError` on SQLite and lacks idempotent inspection on Postgres.
-8. **DOCX ZIP-bomb & XML entity risk in resume upload** (`backend/app/api/resume_router.py:60-73`, `services/resume.py:99-103`) — Only checks compressed upload size (`<= 10 MB`), not uncompressed entry/archive size or `<!DOCTYPE`/`<!ENTITY`.
-9. **Self-service subscription privilege escalation** (`backend/app/api/subscription_router.py:18-22`) — Any authenticated user can self-assign arbitrary `plan` and `status="active"`.
-10. **Unbounded AI prompt payloads & destination allowlist bypass outside proxy** (`backend/app/schemas/others.py:204-245`, `backend/app/services/ai.py:37-39,105-155`) — `ResumeOptimizeIn`, `CoverLetterGenerateIn`, `ScreeningAnswersGenerateIn` lack size/count limits; `services/ai.py` does not validate destination host/HTTPS.
-11. **Extension legacy `ai-client.ts` bypasses router & retains paid model defaults** (`apps/extension/src/background/background.ts:904`, `ai-client.ts:53,61`, `providers.ts:27-36`) — `taskFallbacks` UI is also unwired in `ai-router.ts:294`.
-12. **Missing UI coverage in `frontend/src` for existing backend capabilities** — Screening answers, interview prep, tailored resume versions/download, saved searches, notifications/reminders, saved-jobs view, and persisted cover letters.
-13. **ATS adapter selectors unused & `adapterLabelHint` DOM bug** (`apps/extension/src/lib/ats-adapters.ts:58-66`).
-
-### MEDIUM
-14. **`next lint` failure in `frontend/package.json`** (`next lint` incompatible with Next.js 16.5.0).
-15. **Alembic `env.py:get_url()` driver stripping bug & unclosed connection** (`backend/app/db/migrations/env.py:30-37,56-65`).
-16. **Bcrypt >72-byte password unhandled 500 on `/register`** (`backend/app/schemas/user.py:13,19`, `core/security.py:33-41`).
-17. **AI usage crash in `explain_match` (`user_id=None`) & raw exception logging** (`backend/app/services/ai.py:500-530`, `ai_match.py:125`).
-18. **`analytics_router.py` duplicate join when both date filters are set + SQLite `FLOOR()` + missing soft-delete filters** (`backend/app/api/analytics_router.py:73-153`).
-19. **Scheduler DB session leak, missing `db.commit()` in `interview_router`, `create_bulk` rollback bug** (`services/scheduler.py:125`, `api/interview_router.py:25`, `services/job.py:93`).
-20. **Unvalidated URL schemes (`javascript:` vector)** in job/application schemas & `resume_router.py` unsanitized download filename + `POST /resumes` unchecked `file_type`.
-21. **Frontend `downloadResume` skips `apiBase()` guard** (`frontend/src/app/resume/page.tsx:646-652`) + missing Work Experience dates/delete, Education, Certifications UI.
-22. **Duplicate legacy `extension/` directory with built `dist/`** risks loading wrong unpacked extension.
-
-### LOW
-23. **CORS `allow_methods=["*"]`/`allow_headers=["*"]`**, missing `Cache-Control: no-store` on `/resumes`, `/applications`, `/cover-letters`, `/ai`.
-24. **Dead `_DEV_TOKEN` in `dependency.py`**, dev SQL `echo=True` PII logging, dead buttons in `apps/extension/src/popup/popup.tsx:381-386`.
+## 2. Baseline Findings & Key Blockers Established Before Remediation
+1. **External Staging Blocker (Critical Infrastructure):** Render staging (`srv-dc9ea4rm8hqs7394h6gg`) accepted TLS (`216.24.57.16:443` / `.18:443`) and timed out with `0` bytes returned (`curl exit 28`); no `RENDER_API_KEY`, Render CLI, or Render MCP was available locally, and `render.yaml` lacked persistent `/app/data/artifacts` disk and pointed `healthCheckPath` at liveness `/api/v1/health`.
+2. **Code Defects Identified by Inspection & 6 Independent Reviews (Fixed in Subsequent Commit):**
+   - `backend/app/db/session.py`: bare `postgresql://` DSNs caused `async_engine` to fail on `import psycopg` (v3).
+   - `backend/app/db/migrations/env.py`: initial `connect_timeout` patch referenced `url` before `url = get_url()` (caught and fixed before finalizing).
+   - `backend/app/api/application_router.py`: `POST /applications`, `PUT /applications/{id}`, and `POST /event` lacked strict parity with `/submit?confirm=true`.
+   - `backend/app/core/rate_limit.py` & `auth_router.py`: 2-hit 10k bucket exhaustion could starve new victim keys; registration only throttled duplicate emails; `/verify-email/request` accepted `authorization` query param.
+   - `backend/app/services/ai.py`, `ai_providers.py`, `ai_proxy_router.py`: `_template_screening_answers` contained fallback phrasing risking ungrounded years/skills; `:free` check inspected `AI_PROVIDER` rather than `openrouter.ai` host; `/api/v1/ai/test` omitted `enforce_hosted_consent`.
+   - `apps/extension`: missing `"sidePanel"` permission & invalid `setPanelHeight` call; `resume-parser.ts` bundled remote `//cdnjs.cloudflare.com/.../pdf.worker.min.mjs`; privileged background handlers lacked `isExtensionUiSender`; `handleBridgeAIChat` could route off-device without consent; `custom` provider (`paid: null`) bypassed `allowPaid: false`.
+   - `frontend`: `signup` signed into `/overview` with empty token under required email verification; `jobs` pagination & `Next` guard had stale state; `resume` coerced `0` years to `null`; `applications` CSV export lacked formula escaping and deferred object-URL revocation; `error.tsx`/`not-found.tsx` were absent.

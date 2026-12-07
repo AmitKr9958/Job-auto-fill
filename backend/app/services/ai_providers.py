@@ -125,7 +125,8 @@ def is_trusted_destination(base_url: str | None = None) -> tuple[bool, str]:
         or parsed.fragment
     ):
         return False, "AI provider endpoint is not allowed by server configuration"
-    if provider == "openrouter" and settings.AI_MODEL and not settings.AI_MODEL.endswith(":free"):
+    is_openrouter = provider == "openrouter" or (parsed.hostname or "").lower() == "openrouter.ai"
+    if is_openrouter and settings.AI_MODEL and not settings.AI_MODEL.endswith(":free"):
         return False, "OpenRouter requires an explicit :free model variant"
     return True, ""
 
@@ -142,7 +143,8 @@ def is_loopback_provider() -> bool:
 def validate_openrouter_model(model_name: str | None) -> tuple[bool, str]:
     """Ensure OpenRouter endpoints only run explicit :free model variants."""
     provider = (settings.AI_PROVIDER or "ollama").strip().lower()
-    if provider == "openrouter" and model_name and not str(model_name).strip().endswith(":free"):
+    is_openrouter = provider == "openrouter" or _endpoint_host() == "openrouter.ai"
+    if is_openrouter and model_name and not str(model_name).strip().endswith(":free"):
         return False, "OpenRouter requires an explicit :free model variant"
     return True, ""
 

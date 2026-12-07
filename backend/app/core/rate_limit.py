@@ -176,16 +176,24 @@ def record_failure(key: str, ip: str, *, scope: str = "auth") -> None:
         if now - _last_full_prune >= 5.0:
             _prune_store(now)
         targets = ((sc, norm, norm_ip), (sc, norm, "*"), (sc, "*", norm_ip))
+        targets_set = set(targets)
         for bucket_key in targets:
             while bucket_key not in _failures and len(_failures) >= _MAX_KEYS:
-                # Evict only single-hit oldest flood noise in O(1); never evict multi-hit victim/attacker buckets.
-                evict_key = next(iter(_single_hits), None)
-                if evict_key is None:
+                # Prefer evicting single-hit oldest flood noise in O(1); if exhausted
+                # (e.g. 2-hit attackers), evict the oldest key in FIFO dict order,
+                # never evicting sibling buckets from the current request.
+                evict_key = next((k for k in _single_hits if k not in targets_set), None)
+                if evict_key is not None:
+                    _single_hits.pop(evict_key, None)
+                    evict_bucket = _failures.get(evict_key)
+                    if evict_bucket is not None and len(evict_bucket) <= 1:
+                        del _failures[evict_key]
+                        continue
+                oldest_key = next((k for k in _failures if k not in targets_set), None)
+                if oldest_key is None:
                     break
-                _single_hits.pop(evict_key, None)
-                evict_bucket = _failures.get(evict_key)
-                if evict_bucket is not None and len(evict_bucket) <= 1:
-                    del _failures[evict_key]
+                _single_hits.pop(oldest_key, None)
+                del _failures[oldest_key]
             if bucket_key not in _failures and len(_failures) >= _MAX_KEYS:
                 continue
             bucket = _failures.setdefault(bucket_key, deque())

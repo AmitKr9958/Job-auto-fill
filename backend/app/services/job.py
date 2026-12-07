@@ -6,7 +6,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import and_, desc, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import models, schemas
 from ..config import settings
@@ -16,8 +16,13 @@ logger = logging.getLogger("jobpilot.pro")
 
 
 def list_all(db: Session, page: int = 1, page_size: int = 50) -> Tuple[List[models.Job], int]:
-    q = db.query(models.Job).filter(models.Job.is_deleted != True).order_by(desc(models.Job.posted_date))  # noqa: E712
-    total = q.count()
+    q = (
+        db.query(models.Job)
+        .options(joinedload(models.Job.company))
+        .filter(models.Job.is_deleted != True)  # noqa: E712
+        .order_by(desc(models.Job.posted_date))
+    )
+    total = db.query(models.Job).filter(models.Job.is_deleted != True).count()  # noqa: E712
     return q.offset((page - 1) * page_size).limit(page_size).all(), total
 
 
@@ -135,9 +140,12 @@ def search(db: Session, keywords: str, payload: schemas.JobSearch) -> List[model
     because the description does not repeat the search phrase.  Every supplied
     filter is still ANDed with the keyword predicate.
     """
-    q = db.query(models.Job).outerjoin(
-        models.Company, models.Job.company_id == models.Company.id
-    ).filter(models.Job.is_deleted != True)  # noqa: E712
+    q = (
+        db.query(models.Job)
+        .options(joinedload(models.Job.company))
+        .outerjoin(models.Company, models.Job.company_id == models.Company.id)
+        .filter(models.Job.is_deleted != True)  # noqa: E712
+    )
 
     if keywords:
         like = "%" + _escape_like(keywords.strip().lower()) + "%"

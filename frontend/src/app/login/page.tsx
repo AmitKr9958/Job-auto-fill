@@ -9,7 +9,7 @@ import { useAuth } from "@/lib/auth";
 import { buttonPrimary, inputClass } from "@/components/ui";
 
 function safeNext(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/overview";
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "/overview";
   return raw;
 }
 
@@ -30,12 +30,10 @@ export default function LoginPage() {
     if (params.get("reason") === "expired") {
       setNotice("Your session expired. Sign in again to continue.");
     }
-    setNextPath(safeNext(params.get("next")));
-  }, []);
-
-  useEffect(() => {
-    if (auth.ready && auth.user) router.replace(nextPath);
-  }, [auth.ready, auth.user, nextPath, router]);
+    const resolvedNext = safeNext(params.get("next"));
+    setNextPath(resolvedNext);
+    if (auth.ready && auth.user) router.replace(resolvedNext);
+  }, [auth.ready, auth.user, router]);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();

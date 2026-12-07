@@ -7,7 +7,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import models, schemas, services
 from ..core import dependency
@@ -156,6 +156,7 @@ def list_recently_viewed(
 ):
     rows = (
         db.query(models.RecentlyViewedJob)
+        .options(joinedload(models.RecentlyViewedJob.job).joinedload(models.Job.company))
         .join(models.Job, models.Job.id == models.RecentlyViewedJob.job_id)
         .filter(
             models.RecentlyViewedJob.user_id == current["user"].id,

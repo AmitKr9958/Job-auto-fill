@@ -59,7 +59,9 @@ def run_migrations_online() -> None:
     """Online mode: connect + emit migrations against PostgreSQL or SQLite."""
     from sqlalchemy import create_engine
 
-    engine = create_engine(get_url(), pool_pre_ping=True)
+    url = get_url()
+    connect_args = {"connect_timeout": 10} if url.startswith("postgresql") else {}
+    engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True)
     connection = engine.connect()
     try:
         context.configure(

@@ -7,7 +7,7 @@ import os
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -82,6 +82,7 @@ def register(request: Request, payload: schemas.UserCreate, db: Session = Depend
         rate_limit.record_failure(payload.email, ip, scope="register")
         raise HTTPException(status_code=409, detail="Email already registered")
     verify_required = _email_verification_enforced(strict=True)
+    rate_limit.record_failure(f"ip:{ip}", ip, scope="register")
     try:
         user = services.user.create(db, payload)
         if verify_required:
@@ -305,7 +306,7 @@ def reset_password(
 def request_email_verification(
     request: Request,
     payload: schemas.ForgotPasswordRequest | None = None,
-    authorization: str = "",
+    authorization: str = Header(default=""),
     db: Session = Depends(get_db),
 ):
     if not email_service.is_configured():

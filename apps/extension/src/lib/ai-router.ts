@@ -125,13 +125,25 @@ export async function resolveTarget(task: Task, config: AIConfig): Promise<Targe
   const descriptor = getProvider(providerId);
   const pc = config.providers?.[providerId];
   if (!descriptor || !pc || !pc.enabled) return null;
-  if (descriptor.paid && !config.allowPaid) return null;
+  if (descriptor.paid !== false && !config.allowPaid) return null;
   model = model || pc.selectedModel || descriptor.defaultModel;
   if (!model) return null;
-  if (providerId === "openrouter" && !model.endsWith(":free") && !config.allowPaid) return null;
+  const resolvedBaseUrl = resolveBaseUrl(descriptor, pc.baseUrl);
+  let resolvedHost = "";
+  try {
+    const parsedUrl = new URL(resolvedBaseUrl);
+    const isLoopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsedUrl.hostname.toLowerCase());
+    if (parsedUrl.username || parsedUrl.password) return null;
+    if (parsedUrl.protocol !== "https:" && !(parsedUrl.protocol === "http:" && isLoopback)) return null;
+    resolvedHost = parsedUrl.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  const isOpenRouter = providerId === "openrouter" || resolvedHost === "openrouter.ai" || resolvedHost.endsWith(".openrouter.ai");
+  if (isOpenRouter && !model.endsWith(":free") && !config.allowPaid) return null;
   const apiKey = await getCredential(providerId);
   if (descriptor.requiresKey && !apiKey) return null;
-  return { providerId, model, baseUrl: resolveBaseUrl(descriptor, pc.baseUrl), apiKey };
+  return { providerId, model, baseUrl: resolvedBaseUrl, apiKey };
 }
 
 export interface UsageRecord {

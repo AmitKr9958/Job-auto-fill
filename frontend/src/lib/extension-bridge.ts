@@ -183,10 +183,11 @@ export async function generateViaLocalBridge(
   user: string,
   timeoutMs = 180_000,
   model = "qwen2.5:3b",
+  hostedConsent = false,
 ): Promise<BridgeChatResult> {
   const ext = await postToExtension<BridgeChatResult>(
     "AI_CHAT",
-    { task, system, user },
+    { task, system, user, hostedConsent },
     timeoutMs,
   );
   if (ext.ok && ext.data?.content) {

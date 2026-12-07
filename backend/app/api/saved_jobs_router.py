@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import models, schemas, services
 from ..core import dependency
@@ -23,19 +23,24 @@ router = APIRouter(prefix="", tags=["Saved Jobs"])
 
 @router.get("", response_model=schemas.Paginated[schemas.SavedJobRead])
 def list_saved_jobs(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=1, le=200),
     current: dict = Depends(dependency.get_current_user),
     db: Session = Depends(get_db),
 ):
+    base_q = db.query(models.SavedJob).filter(models.SavedJob.user_id == current["user"].id)
+    total = base_q.count()
     items = (
-        db.query(models.SavedJob)
-        .filter(models.SavedJob.user_id == current["user"].id)
+        base_q.options(joinedload(models.SavedJob.job).joinedload(models.Job.company))
         .order_by(models.SavedJob.saved_at.desc(), models.SavedJob.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
         .all()
     )
     return {
-        "total": len(items),
-        "page": 1,
-        "page_size": 100,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
         "items": [schemas.SavedJobRead.model_validate(item) for item in items],
     }
 

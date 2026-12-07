@@ -198,11 +198,12 @@ export function isSensitiveField(signals: string | FieldSignals): boolean {
           signals.label,
           signals.ariaLabel,
           signals.placeholder,
+          signals.autocomplete,
           signals.nearbyText,
         ]
           .join(" ")
           .toLowerCase();
-  return /password|otp|one[.\s_-]*time|verification[.\s_-]*code|security[.\s_-]*question|maiden[.\s_-]*name|cvv|cvc|card[.\s_-]*number|bank[.\s_-]*account|routing[.\s_-]*number|iban|ssn|social[.\s_-]*security|passport|aadhaar|pan[.\s_-]*number|national[.\s_-]*id|tax[.\s_-]*id|driver.?s?[.\s_-]*license|health|medical|date[.\s_-]*of[.\s_-]*birth|birthdate|gender|ethnicity|race|religion|disability|veteran|equal[.\s_-]*opportunity|eeo|sexual[.\s_-]*orientation|work[.\s_-]*authori[sz]ation|workauthori[sz]ation|authorized[.\s_-]*to[.\s_-]*work|visa[.\s_-]*status|sponsorship|right[.\s_-]*to[.\s_-]*work|citizenship|veteranstatus|disabilitystatus|expected[.\s_-]*salary|current[.\s_-]*salary|compensation/.test(
+  return /password|otp|one[.\s_-]*time|verification[.\s_-]*code|security[.\s_-]*question|maiden[.\s_-]*name|cvv|cvc|card[.\s_-]*number|bank[.\s_-]*account|routing[.\s_-]*number|iban|ssn|social[.\s_-]*security|passport|aadhaar|pan[.\s_-]*number|national[.\s_-]*id|tax[.\s_-]*id|tax[.\s_-]*file|driver.?s?[.\s_-]*license|health|medical|date[.\s_-]*of[.\s_-]*birth|birthdate|\bbday\b|\bdob\b|gender|ethnicity|race|religion|disability|veteran|equal[.\s_-]*opportunity|eeo|sexual[.\s_-]*orientation|work[.\s_-]*authori[sz]ation|workauthori[sz]ation|authorized[.\s_-]*to[.\s_-]*work|visa[.\s_-]*status|immigration|sponsorship|right[.\s_-]*to[.\s_-]*work|citizenship|veteranstatus|disabilitystatus|expected[.\s_-]*salary|current[.\s_-]*salary|compensation/.test(
     haystack
   );
 }

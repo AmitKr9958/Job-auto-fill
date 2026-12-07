@@ -156,7 +156,9 @@ function JobsContent() {
         },
         90_000,
       );
+      setPage(1);
       setJobs(result.jobs);
+      setTotalJobs(Math.max(result.jobs.length, totalJobs));
       const unavailable = result.unavailable
         .map((item) => `${item.source}: ${item.reason}`)
         .join(" · ");
@@ -185,6 +187,7 @@ function JobsContent() {
           employment_type: employmentType || null,
         }),
       });
+      setPage(1);
       setJobs(result);
       setTotalJobs(result.length);
       setNotice(`${result.length} matching records in your registry.`);
@@ -386,13 +389,41 @@ function JobsContent() {
         kind === "interview_prep"
           ? `Create 5 targeted technical + behavioral interview prep questions and concise talking points for:\nRole: ${job.title}\nCompany: ${job.company_name || "Unknown"}\nDescription: ${(job.job_description || "").slice(0, 4000)}`
           : `Draft a short, polite 4-sentence LinkedIn/email outreach message to a recruiter for:\nRole: ${job.title}\nCompany: ${job.company_name || "Unknown"}\nDescription: ${(job.job_description || "").slice(0, 3000)}`;
-      const res = await generateViaLocalBridge(
-        kind === "interview_prep" ? "interview_prep" : "career_assistant",
-        "You are a factual, concise career copilot. Never invent candidate credentials.",
-        prompt,
-        180_000,
-      );
-      setCopilotText(res.content);
+      try {
+        const res = await generateViaLocalBridge(
+          kind === "interview_prep" ? "interview_prep" : "career_assistant",
+          "You are a factual, concise career copilot. Never invent candidate credentials.",
+          prompt,
+          180_000,
+        );
+        setCopilotText(res.content);
+        return;
+      } catch (bridgeErr) {
+        if (kind === "interview_prep") {
+          const backendRes = await api<{ questions?: string[]; prep?: string; analysis?: string }>(
+            "/api/v1/ai/interview-prep",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                job_id: job.id,
+                job_title: job.title,
+                job_description: (job.job_description || "").slice(0, 4000),
+                hosted_consent: getHostedAIConsent(),
+              }),
+            },
+            200_000,
+          );
+          setCopilotText(
+            backendRes.prep ||
+              backendRes.analysis ||
+              (Array.isArray(backendRes.questions)
+                ? backendRes.questions.join("\n")
+                : JSON.stringify(backendRes, null, 2)),
+          );
+          return;
+        }
+        throw bridgeErr;
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Local AI bridge unavailable. Check AI & settings.");
     } finally {
@@ -661,12 +692,23 @@ function JobsContent() {
           <EmptyState
             title="No jobs yet"
             description="Run Discover live jobs. If a source is unavailable, the reason is shown above instead of substituting fake listings."
+            action={
+              page > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => void loadRegistry(page - 1)}
+                  className={buttonSecondary}
+                >
+                  Back to previous page
+                </button>
+              ) : undefined
+            }
           />
         </Card>
       ) : (
         <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
           <Card>
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
               <h2 className="font-semibold">Results</h2>
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <span>
@@ -683,7 +725,7 @@ function JobsContent() {
                 <span>p.{page}</span>
                 <button
                   type="button"
-                  disabled={jobs.length < 25}
+                  disabled={page * 25 >= totalJobs || jobs.length < 25}
                   onClick={() => void loadRegistry(page + 1)}
                   className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40"
                 >
@@ -736,8 +778,9 @@ function JobsContent() {
                     </button>
                     <button
                       type="button"
+                      disabled={working === `match-${job.id}`}
                       onClick={() => void runMatch(job)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
                       {working === `match-${job.id}` ? (
                         <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -748,8 +791,9 @@ function JobsContent() {
                     </button>
                     <button
                       type="button"
+                      disabled={working === `apply-${job.id}`}
                       onClick={() => void createApplication(job)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
                       <BriefcaseBusiness className="h-3 w-3" aria-hidden="true" />
                       Track

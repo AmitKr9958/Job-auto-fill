@@ -70,8 +70,10 @@ export async function getCurrentTabId(): Promise<number | null> {
 export async function openSidePanel(): Promise<void> {
   try {
     if ((chrome as any).sidePanel) {
-      await (chrome as any).sidePanel.setPanelHeight({ height: 500, tabId: await getCurrentTabId() });
-      await (chrome as any).sidePanel.open({ tabId: await getCurrentTabId() });
+      const tabId = await getCurrentTabId();
+      if (tabId !== null) {
+        await (chrome as any).sidePanel.open({ tabId });
+      }
     }
   } catch (error) {
     console.error("[JobPilot Pro] Failed to open side panel:", error);

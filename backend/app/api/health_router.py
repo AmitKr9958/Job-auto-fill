@@ -1,10 +1,10 @@
-"""Health / readiness router."""
+"""Health / liveness / readiness router."""
 
 from __future__ import annotations
 
 import time
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -33,6 +33,8 @@ def health(db: Session = Depends(db_session.get_db)):
     return {
         "service": cfg.settings.PROJECT_NAME,
         "version": cfg.settings.VERSION,
+        "app_status": "ok",
+        "readiness": "ready" if pg else "degraded",
         "database": "ok" if pg else "unavailable",
         "redis": "ok" if rl_mode == "redis" else "unavailable (optional)",
         "rate_limit_backend": rl_mode,
@@ -40,3 +42,23 @@ def health(db: Session = Depends(db_session.get_db)):
         "uptime_seconds": int(time.monotonic() - _STARTED_AT),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@router.get("/ready")
+def readiness(response: Response, db: Session = Depends(db_session.get_db)):
+    """Readiness probe distinguishing process liveness from database readiness."""
+    from .. import config as cfg
+
+    pg = _db_ok(db)
+    payload = {
+        "service": cfg.settings.PROJECT_NAME,
+        "version": cfg.settings.VERSION,
+        "status": "ready" if pg else "not_ready",
+        "database": "ok" if pg else "unavailable",
+        "rate_limit_backend": rate_limit.backend_mode(),
+        "scheduler_running": scheduler_svc.is_running(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    if not pg:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return payload

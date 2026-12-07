@@ -212,7 +212,7 @@ function SettingsContent() {
     try {
       const result = await api<{ content: string; provider: string; model: string }>(
         "/api/v1/ai/test",
-        { method: "POST", body: JSON.stringify({}) },
+        { method: "POST", body: JSON.stringify({ hosted_consent: getHostedAIConsent() }) },
         320_000,
       );
       setTestResult(`${result.provider} / ${result.model}: ${result.content}`);
@@ -439,7 +439,11 @@ function SettingsContent() {
                 <input
                   type="password"
                   value={companionTok}
-                  onChange={(e) => setCompanionTok(e.target.value)}
+                  onChange={(e) => {
+                    const nextTok = e.target.value;
+                    setCompanionTok(nextTok);
+                    setCompanionToken(nextTok);
+                  }}
                   placeholder="From ~/.jobpilot-companion-token"
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                 />

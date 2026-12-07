@@ -60,6 +60,7 @@ class AITestRequest(BaseModel):
         min_length=1,
         max_length=500,
     )
+    hosted_consent: bool = False
 
 
 def _validate_trusted_destination() -> None:
@@ -185,6 +186,7 @@ async def test_provider(
     """
     del current
     _validate_trusted_destination()
+    ai_providers.enforce_hosted_consent(payload.hosted_consent)
     try:
         text = await ai_chat(
             [{"role": "user", "content": payload.prompt}],

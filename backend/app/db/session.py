@@ -19,6 +19,8 @@ _settings = settings
 _db_url = _settings.DATABASE_URL
 if _db_url.startswith("postgres://"):
     _db_url = "postgresql+psycopg2://" + _db_url[len("postgres://"):]
+elif _db_url.startswith("postgresql://"):
+    _db_url = "postgresql+psycopg2://" + _db_url[len("postgresql://"):]
 
 if _db_url.startswith("sqlite"):
     # sync: plain sqlite:///..., async: sqlite+aiosqlite:///...
@@ -28,7 +30,7 @@ if _db_url.startswith("sqlite"):
 else:
     _sync_url = _db_url
     _async_url = _db_url.replace("+psycopg2", "+asyncpg") if "+psycopg2" in _db_url else _db_url
-    _sync_connect_args = {}
+    _sync_connect_args = {"connect_timeout": 10} if "psycopg2" in _sync_url or _sync_url.startswith("postgresql") else {}
 
 engine = create_engine(
     _sync_url,

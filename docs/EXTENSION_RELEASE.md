@@ -1,8 +1,8 @@
 # JobPilot Pro — Chrome Extension Release
 
 **Release:** AI JobPilot Pro (Chrome Manifest V3, Chrome-only; Edge targets removed)  
-**Latest Verified Package:** `releases/ai-jobpilot-pro-v3.1.0.zip` (362,972 bytes; manifest version `3.0.0`)  
-**SHA-256:** `03d799a952c31ccce93019b1d29bfbbf62dd65feb1084192fb31dc54e546389c`  
+**Latest Verified Package:** `releases/ai-jobpilot-pro-v3.1.0.zip` (367,799 bytes; manifest version `3.0.0`)  
+**SHA-256:** `7053485f510595ebaadd1a41ab9ad3295c268681c6cb44762068ec8a12aae549`  
 **Build & Checks:** `apps/extension` -> `npm run build` (`tsc` + `build.mjs` / Vite) -> `node tests/unit-universal-engine.mjs` (`5/5`) -> `node tests/unit.mjs` (`9/9`) -> `node tests/run-chrome-cdp.mjs` (`19 PASS / 0 FAIL / 0 SKIPPED`, 1 `BLOCKED` without `JOBPILOT_AI_TEST_ENABLED=true`)  
 **Status:** Production hardening candidate verified unpacked in Chrome; not published to the Chrome Web Store.
 
@@ -38,7 +38,7 @@
 Get-FileHash .\releases\ai-jobpilot-pro-v3.1.0.zip -Algorithm SHA256
 ```
 
-Compare with `03d799a952c31ccce93019b1d29bfbbf62dd65feb1084192fb31dc54e546389c` (or [ai-jobpilot-pro-v3.1.0.zip.sha256](file:///C:/Users/amitk/jobpilot-pro/releases/ai-jobpilot-pro-v3.1.0.zip.sha256)). The ZIP should contain `manifest.json` (version `3.0.0`), `background.js`, `content.js`, `popup.html/js`, `side_panel.html/js`, `ai-settings.html/js`, `dashboard.html/js`, and `icons/*`; it should not contain `.map` source maps or secrets.
+Compare with `7053485f510595ebaadd1a41ab9ad3295c268681c6cb44762068ec8a12aae549` (or [ai-jobpilot-pro-v3.1.0.zip.sha256](file:///C:/Users/amitk/jobpilot-pro/releases/ai-jobpilot-pro-v3.1.0.zip.sha256)). The ZIP should contain `manifest.json` (version `3.0.0`), `background.js`, `content.js`, `popup.html/js`, `side_panel.html/js`, `ai-settings.html/js`, `dashboard.html/js`, and `icons/*`; it should not contain `.map` source maps or secrets.
 
 ---
 
