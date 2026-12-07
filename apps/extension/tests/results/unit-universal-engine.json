@@ -16,6 +16,10 @@
     "passed": true
   },
   {
+    "name": "file upload input returns needs_review instead of assigning .value & step-detector avoids :contains",
+    "passed": true
+  },
+  {
     "name": "bundle security: dist JS contains no chrome.storage.sync calls, .submit() auto-clicks, or hardcoded PII",
     "passed": true
   }

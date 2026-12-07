@@ -73,6 +73,15 @@ class InterviewRecordCreate(BaseModel):
     notes: Optional[str] = None
 
 
+class InterviewRecordUpdate(BaseModel):
+    stage: Optional[str] = None
+    status: Optional[str] = None
+    scheduled_date: Optional[date] = None
+    interview_date: Optional[date] = None
+    interviewer: Optional[str] = None
+    notes: Optional[str] = None
+
+
 # --------------------------------------------------------------------------- #
 # Automation
 # --------------------------------------------------------------------------- #

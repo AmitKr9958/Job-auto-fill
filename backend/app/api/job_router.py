@@ -245,6 +245,66 @@ def recompute_match(job_id: int, current: dict = Depends(dependency.get_current_
     return schemas.JobMatchRead.model_validate(match)
 
 
+@router.post("/match/batch", response_model=schemas.JobMatchBatchOut)
+def batch_match_jobs(
+    payload: schemas.JobMatchBatchIn,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Compute or return match scores for up to 50 job IDs in a single request."""
+    user = current["user"]
+    seen: list[int] = []
+    seen_set: set[int] = set()
+    for jid in payload.job_ids:
+        if jid not in seen_set:
+            seen_set.add(jid)
+            seen.append(jid)
+
+    jobs = (
+        db.query(models.Job)
+        .filter(
+            models.Job.id.in_(seen),
+            models.Job.is_deleted != True,  # noqa: E712
+            models.Job.job_status != "deleted",
+        )
+        .all()
+    )
+    jobs_by_id = {j.id: j for j in jobs}
+    missing = [jid for jid in seen if jid not in jobs_by_id]
+
+    existing_scores: dict[int, models.JobMatchScore] = {}
+    if not payload.recompute and jobs_by_id:
+        rows = (
+            db.query(models.JobMatchScore)
+            .filter(
+                models.JobMatchScore.user_id == user.id,
+                models.JobMatchScore.job_id.in_(list(jobs_by_id.keys())),
+                models.JobMatchScore.is_deleted != True,  # noqa: E712
+            )
+            .all()
+        )
+        existing_scores = {r.job_id: r for r in rows}
+
+    candidate = None
+    out_matches: list[schemas.JobMatchRead] = []
+    dirty = False
+    for jid in seen:
+        job = jobs_by_id.get(jid)
+        if job is None:
+            continue
+        score_row = None if payload.recompute else existing_scores.get(jid)
+        if score_row is None:
+            if candidate is None:
+                candidate = _build_candidate(db, user.id)
+            score_row = services.match.upsert_match(db, job, candidate)
+            dirty = True
+        out_matches.append(schemas.JobMatchRead.model_validate(score_row))
+
+    if dirty:
+        db.commit()
+    return schemas.JobMatchBatchOut(matches=out_matches, missing_job_ids=missing)
+
+
 @router.post("/search", response_model=List[schemas.JobRead])
 def search_jobs(payload: schemas.JobSearch, current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
     """Search jobs by title/description keywords with advanced filters."""
@@ -253,65 +313,5 @@ def search_jobs(payload: schemas.JobSearch, current: dict = Depends(dependency.g
 
 
 def _build_candidate(db: Session, user_id: int) -> dict:
-    """Assemble the candidate facts used by the deterministic matcher.
-
-    Missing data stays missing; the scoring engine reports gaps instead of
-    inventing a profile.
-    """
-    c: dict = {"user_id": user_id}
-    p = services.user.profile_get_by_user(db, user_id)
-    if p:
-        c["profile"] = {
-            key: getattr(p, key)
-            for key in (
-                "full_name",
-                "headline",
-                "bio_summary",
-                "location",
-                "total_experience_years",
-                "relevant_experience_years",
-            )
-            if getattr(p, key, None) is not None
-        }
-        c["full_name"] = p.full_name
-        c["headline"] = p.headline
-        c["bio_summary"] = p.bio_summary
-        c["location"] = p.location
-        c["total_experience_years"] = p.total_experience_years
-        c["relevant_experience_years"] = p.relevant_experience_years
-
-    exps = services.work_experience.work_get_by_user(db, user_id)
-    c["work_experience"] = [
-        {
-            "designation": e.designation,
-            "company": e.company,
-            "location": e.location,
-            "start_date": str(e.start_date) if e.start_date else None,
-            "end_date": str(e.end_date) if e.end_date else None,
-        }
-        for e in exps
-    ]
-
-    educations = services.work_experience.education_get_by_user(db, user_id)
-    c["education"] = [
-        {
-            "degree": e.degree,
-            "field": e.field_of_study,
-            "school": e.school,
-        }
-        for e in educations
-    ]
-
-    skills = services.skill_get_by_user(db, user_id)
-    c["skills"] = [
-        {"name": s.name, "category": s.category, "proficiency": s.proficiency}
-        for s in skills
-    ]
-
-    preferences = services.user.preferences_get_by_user(db, user_id)
-    if preferences:
-        c["preferred_locations"] = preferences.preferred_locations
-        c["remote_allowed"] = preferences.remote_allowed
-        c["min_salary"] = preferences.min_salary
-        c["max_salary"] = preferences.max_salary
-    return c
+    """Assemble the candidate facts used by the deterministic matcher."""
+    return services.match.build_candidate_dict(db, user_id)

@@ -54,6 +54,21 @@ def preferences_me(current: Annotated[dict, Depends(dependency.get_current_user)
     return pref
 
 
+@router.put("/me/preferences", response_model=schemas.PreferencesRead)
+def upsert_preferences(
+    payload: schemas.PreferencesUpdate,
+    current: Annotated[dict, Depends(dependency.get_current_user)],
+    db: Session = Depends(get_db),
+):
+    try:
+        pref, _ = services.user.preferences_upsert(db, user_id=current["user"].id, obj_in=payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+    db.commit()
+    db.refresh(pref)
+    return pref
+
+
 # ---------------------------------------------------------------------------
 # Work experience
 # ---------------------------------------------------------------------------

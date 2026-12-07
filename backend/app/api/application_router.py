@@ -52,6 +52,7 @@ def upcoming_reminders(
         .options(joinedload(models.Application.job).joinedload(models.Job.company))
         .filter(
             models.Application.user_id == current["user"].id,
+            models.Application.is_deleted != True,  # noqa: E712
             models.Application.reminder_at.isnot(None),
         )
         .order_by(models.Application.reminder_at.asc())

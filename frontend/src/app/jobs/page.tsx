@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
@@ -110,6 +111,31 @@ function JobsContent() {
   const [recentJobs, setRecentJobs] = useState<Job[]>([]);
   const [assistantPrompt, setAssistantPrompt] = useState("What skills should I emphasize for this role?");
   const [assistantOutput, setAssistantOutput] = useState("");
+  const [batchScores, setBatchScores] = useState<Record<number, MatchResult>>({});
+  const [atsBoardToken, setAtsBoardToken] = useState("");
+
+  const runBatchMatch = useCallback(async (items: Job[]) => {
+    const ids = items.map((j) => j.id).slice(0, 50);
+    if (ids.length === 0) return;
+    try {
+      const res = await api<{ matches: (MatchResult & { job_id: number })[] }>(
+        "/api/v1/jobs/match/batch",
+        {
+          method: "POST",
+          body: JSON.stringify({ job_ids: ids, recompute: false }),
+        },
+      );
+      if (Array.isArray(res?.matches)) {
+        setBatchScores((prev) => {
+          const next = { ...prev };
+          for (const m of res.matches) next[m.job_id] = m;
+          return next;
+        });
+      }
+    } catch {
+      // Optional batch pre-scoring should never block browsing
+    }
+  }, []);
 
   const loadRegistry = useCallback(async (targetPage = 1) => {
     setLoading(true);
@@ -127,15 +153,17 @@ function JobsContent() {
       setSavedIds(new Set(savedResult.items.map((item) => item.job_id)));
       setSavedSearches(Array.isArray(searchesResult) ? searchesResult : []);
       setRecentJobs(Array.isArray(recentResult) ? recentResult.map((r) => r.job).filter(Boolean) : []);
+      void runBatchMatch(jobsResult.items);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Could not load the job registry.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [runBatchMatch]);
 
   useEffect(() => {
-    void loadRegistry();
+    const timer = window.setTimeout(() => void loadRegistry(), 0);
+    return () => window.clearTimeout(timer);
   }, [loadRegistry]);
 
   async function discover() {
@@ -143,6 +171,9 @@ function JobsContent() {
     setError("");
     setNotice("");
     try {
+      const combinedSources = [...sources];
+      const extraSlug = atsBoardToken.trim();
+      if (extraSlug) combinedSources.push(extraSlug);
       const result = await api<DiscoverResponse>(
         "/api/v1/jobs/discover",
         {
@@ -150,7 +181,7 @@ function JobsContent() {
           body: JSON.stringify({
             keywords,
             location,
-            sources,
+            sources: combinedSources.slice(0, 5),
             limit: 50,
           }),
         },
@@ -158,7 +189,7 @@ function JobsContent() {
       );
       setPage(1);
       setJobs(result.jobs);
-      setTotalJobs(Math.max(result.jobs.length, totalJobs));
+      void runBatchMatch(result.jobs);
       const unavailable = result.unavailable
         .map((item) => `${item.source}: ${item.reason}`)
         .join(" · ");
@@ -587,6 +618,15 @@ function JobsContent() {
               </label>
             ))}
           </div>
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <span>Public ATS board:</span>
+            <input
+              value={atsBoardToken}
+              onChange={(e) => setAtsBoardToken(e.target.value)}
+              placeholder="greenhouse:slug or lever:slug"
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+            />
+          </label>
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2">
@@ -738,7 +778,23 @@ function JobsContent() {
                 <li key={job.id} className="px-4 py-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="font-medium text-slate-900">{job.title}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-medium text-slate-900">{job.title}</p>
+                        {batchScores[job.id] ? (
+                          <Badge
+                            tone={
+                              batchScores[job.id].match_percent >= 70
+                                ? "green"
+                                : batchScores[job.id].match_percent >= 40
+                                  ? "amber"
+                                  : "slate"
+                            }
+                          >
+                            {Math.round(batchScores[job.id].match_percent)}% ·{" "}
+                            {batchScores[job.id].subscores?.recommendation || "review"}
+                          </Badge>
+                        ) : null}
+                      </div>
                       <p className="text-sm text-slate-600">
                         {job.company_name || "Company not provided"}
                       </p>
@@ -807,6 +863,12 @@ function JobsContent() {
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       Source
                     </a>
+                    <Link
+                      href={`/resume?jobId=${job.id}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                    >
+                      Tailor
+                    </Link>
                   </div>
                 </li>
               ))}

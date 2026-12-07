@@ -13,6 +13,15 @@ import {
   Target,
   TriangleAlert,
 } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { AppShell } from "@/components/app-shell";
 import {
   Badge,
@@ -23,6 +32,7 @@ import {
   PageHeader,
   StatCard,
   buttonSecondary,
+  inputClass,
 } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 
@@ -32,7 +42,9 @@ interface Analytics {
   applications: { total: number; by_status: Record<string, number> };
   interviews: number;
   rejections: number;
-  application_trends: { date: string; count: number }[];
+  application_funnel?: { stage: string; count: number }[];
+  application_trends: { date: string | null; count: number }[];
+  match_score_distribution?: Record<string, number>;
   status_distribution: Record<string, number>;
 }
 
@@ -80,15 +92,25 @@ function OverviewContent() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [ai, setAi] = useState<AIStatus | null>(null);
   const [reminders, setReminders] = useState<{ id: number; job_title?: string | null; status: string; reminder_at?: string | null; interview_at?: string | null }[]>([]);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (overrideStart?: string, overrideEnd?: string) => {
     setLoading(true);
     setError("");
+    const s = overrideStart !== undefined ? overrideStart : startDate;
+    const e = overrideEnd !== undefined ? overrideEnd : endDate;
+    const qs = new URLSearchParams();
+    if (s) qs.set("start_date", s);
+    if (e) qs.set("end_date", e);
+    const analyticsPath = qs.toString()
+      ? `/api/v1/analytics/dashboard?${qs.toString()}`
+      : "/api/v1/analytics/dashboard";
     const [analyticsResult, applicationsResult, jobsResult, profileResult, aiResult, remResult] =
       await Promise.allSettled([
-        api<Analytics>("/api/v1/analytics/dashboard"),
+        api<Analytics>(analyticsPath),
         api<{ items: ApplicationRow[] }>("/api/v1/applications?page=1&page_size=5"),
         api<{ items: JobRow[] }>("/api/v1/jobs?page=1&page_size=5"),
         api<Profile>("/api/v1/users/me/profile"),
@@ -122,17 +144,26 @@ function OverviewContent() {
       );
     }
     setLoading(false);
-  }, []);
+  }, [endDate, startDate]);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   const offers = analytics?.applications.by_status?.Offer ?? 0;
   const conversion =
     analytics && analytics.applications.total > 0
-      ? `${Math.round((analytics.interviews / analytics.applications.total) * 100)}%`
+      ? `${Math.min(100, Math.round((analytics.interviews / analytics.applications.total) * 100))}%`
       : "—";
+
+  const matchChartData = analytics?.match_score_distribution
+    ? [
+        { band: "0-39", count: analytics.match_score_distribution["0"] ?? 0 },
+        { band: "40-79", count: analytics.match_score_distribution["40"] ?? 0 },
+        { band: "80-100", count: analytics.match_score_distribution["80"] ?? 0 },
+      ]
+    : [];
 
   return (
     <>
@@ -140,10 +171,30 @@ function OverviewContent() {
         title="Overview"
         description="Everything here is calculated from your own records. No sample metrics."
         actions={
-          <button type="button" onClick={() => void load()} className={buttonSecondary}>
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="sr-only" htmlFor="overview-start-date">Start date</label>
+            <input
+              id="overview-start-date"
+              type="date"
+              value={startDate}
+              onChange={(event) => setStartDate(event.target.value)}
+              className={`${inputClass} w-auto`}
+              aria-label="Filter start date"
+            />
+            <label className="sr-only" htmlFor="overview-end-date">End date</label>
+            <input
+              id="overview-end-date"
+              type="date"
+              value={endDate}
+              onChange={(event) => setEndDate(event.target.value)}
+              className={`${inputClass} w-auto`}
+              aria-label="Filter end date"
+            />
+            <button type="button" onClick={() => void load()} className={buttonSecondary}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Refresh
+            </button>
+          </div>
         }
       />
 
@@ -206,6 +257,52 @@ function OverviewContent() {
               hint={ai ? ai.model : "Status endpoint unreachable"}
               tone={ai?.reachable ? "success" : "warning"}
             />
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card className="p-4">
+              <h2 className="font-semibold">Application pipeline funnel</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Saved → Applied → Screening → Interview → Offer</p>
+              <div className="mt-3 h-52 w-full" role="img" aria-label="Application pipeline funnel chart">
+                {(analytics?.application_funnel || []).every((d) => d.count === 0) ? (
+                  <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 text-xs text-slate-500">
+                    No pipeline activity in selected range.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={analytics?.application_funnel || []}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="stage" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Bar dataKey="count" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </Card>
+
+            <Card className="p-4">
+              <h2 className="font-semibold">Match score distribution</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Persisted deterministic scores (0–100 bands)</p>
+              <div className="mt-3 h-52 w-full" role="img" aria-label="Match score distribution histogram">
+                {matchChartData.every((d) => d.count === 0) ? (
+                  <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 text-xs text-slate-500">
+                    Run Match on jobs to populate score distribution.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={matchChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="band" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Bar dataKey="count" fill="#059669" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </Card>
           </div>
 
           <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
@@ -319,7 +416,7 @@ function OverviewContent() {
                   <ul className="mt-2 space-y-1 text-xs text-slate-700">
                     {reminders.slice(0, 4).map((r) => (
                       <li key={r.id}>
-                        <b>{r.job_title || `App #${r.id}`}</b> · {r.status} ({(r.interview_at || r.reminder_at || "").slice(0, 10)})
+                        <b>{r.job_title || `App #${r.id}`}</b> · {r.status} ({(r.reminder_at || "").slice(0, 10)})
                       </li>
                     ))}
                   </ul>

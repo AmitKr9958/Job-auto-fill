@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Annotated, List
 
 from pydantic import field_validator, Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -63,6 +64,7 @@ class Settings(BaseSettings):
     # CORS (Frontend Origin) — stored as a list
     BACKEND_CORS_ORIGINS: Annotated[
         List[str],
+        NoDecode,
         Field(
             default=[
                 "http://localhost:3000",
@@ -128,7 +130,13 @@ class Settings(BaseSettings):
     @classmethod
     def split_cors(cls, v) -> List[str]:
         if isinstance(v, str):
-            return [o.strip() for o in v.split(",") if o.strip()]
+            raw = v.strip()
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if not isinstance(parsed, list):
+                    raise ValueError("BACKEND_CORS_ORIGINS JSON must be an array")
+                return [str(o).strip() for o in parsed if str(o).strip()]
+            return [o.strip() for o in raw.split(",") if o.strip()]
         return v
 
     @property

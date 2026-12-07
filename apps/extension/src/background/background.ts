@@ -23,7 +23,7 @@ import {
 import { listCredentialMeta, putCredential, deleteCredential, getCredential, redactSecrets, getAllCredentialsForRedaction } from "../lib/credentials";
 import { valueForProfile, validateValue, classifyField } from "../lib/field-classifier";
 import { getWorkflow, saveWorkflow, authorizeFinalSubmit, resetWorkflow, newWorkflow } from "../lib/workflow";
-import { parseResumeFile } from "../lib/resume-parser";
+import { parseResume, parseResumeFile } from "../lib/resume-parser";
 import { getProfile as getProfileManager, updateProfileSection, addExperience, updateExperience, removeExperience, addEducation, addSkill, addCertification, addProject, addAchievement, addApprovedAnswer, findApprovedAnswer, incrementAnswerUsage, addResumeMetadata, updateResumeMetadata, getMasterResume, getProfileForAutofill } from "../lib/profile-manager";
 import { upsertAnswer, findAnswer, getSuggestedAnswer, editAnswer, deleteAnswer, getAnswerLibrary, getAnswersByCategory, exportAnswerLibrary, importAnswerLibrary, getAnswerStats } from "../lib/answer-library";
 import { createApplication, isDuplicateApplication, updateApplicationStatus, addApplicationNote, addFollowUp, completeFollowUp, addInterviewRound, updateInterviewRound, setOfferDetails, getApplication, getApplications, getApplicationsByStatus, getUpcomingFollowUps, getApplicationStats, exportApplications, importApplications, deleteApplication } from "../lib/application-tracker";
@@ -467,6 +467,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         case "STEP_NEXT_ACTION":
           handleStepNextAction(message, sendResponse);
+          return true;
+
+        case "STEP_ADVANCE":
+          if (!isExtensionUiSender(sender)) {
+            sendResponse({ type: "ERROR", success: false, error: "Forbidden: step advance requires extension UI origin." });
+            return true;
+          }
+          sendMessageToContent({ type: "STEP_ADVANCE_INTERNAL" })
+            .then((res) => sendResponse(res))
+            .catch((err) => sendResponse({ type: "ERROR", success: false, error: String(err) }));
           return true;
 
         default:
@@ -1126,14 +1136,68 @@ async function handleSyncWithBackend(
     const body = await response.json();
     const jobs = Array.isArray(body) ? body : (Array.isArray(body?.items) ? body.items : []);
 
-    // Store jobs locally
+    // Deduplicate existing synced jobs before saving to prevent repeated sync duplicates
+    const existingJobs = await getStoredJobs();
+    const seenUrls = new Set(existingJobs.map((j: any) => String(j.url || "")).filter(Boolean));
     for (const job of jobs) {
+      const url = String(job?.url || "");
+      if (url && seenUrls.has(url)) continue;
+      if (url) seenUrls.add(url);
       await storeJob(job);
+    }
+
+    let profileSynced = false;
+    let applicationsSynced = 0;
+    if (token) {
+      try {
+        const profRes = await fetch(`${base}/api/v1/users/me/profile`, { method: "GET", headers });
+        if (profRes.ok) {
+          const profData = await profRes.json();
+          const currentLocal = (await getProfile()) || {};
+          const fullName = String(profData.full_name || "").trim();
+          const parts = fullName.split(/\s+/);
+          const merged: Record<string, any> = { ...currentLocal };
+          const setIfNonEmpty = (key: string, val: any) => {
+            if (val !== undefined && val !== null && String(val).trim() !== "") merged[key] = val;
+          };
+          setIfNonEmpty("fullName", fullName);
+          setIfNonEmpty("firstName", parts[0] || "");
+          setIfNonEmpty("lastName", parts.slice(1).join(" "));
+          setIfNonEmpty("email", profData.email);
+          setIfNonEmpty("phone", profData.phone);
+          setIfNonEmpty("location", profData.location);
+          setIfNonEmpty("linkedInUrl", profData.linkedin_url);
+          setIfNonEmpty("portfolio", profData.portfolio_url);
+          setIfNonEmpty("currentDesignation", profData.headline);
+          if (profData.total_experience_years != null) {
+            merged.totalExperience = profData.total_experience_years;
+          }
+          await new Promise<void>((resolve) =>
+            chrome.storage.local.set({ profile: merged }, () => resolve())
+          );
+          profileSynced = true;
+        }
+      } catch { /* non-fatal profile sync */ }
+
+      try {
+        const appRes = await fetch(`${base}/api/v1/applications?page=1&page_size=50`, { method: "GET", headers });
+        if (appRes.ok) {
+          const appBody = await appRes.json();
+          const apps = Array.isArray(appBody?.items) ? appBody.items : [];
+          // Store backend application records separately so local ApplicationTracker records are never overwritten
+          await new Promise<void>((resolve) =>
+            chrome.storage.local.set({ synced_applications: apps }, () => resolve())
+          );
+          applicationsSynced = apps.length;
+        }
+      } catch { /* non-fatal applications sync */ }
     }
 
     sendResponse({
       type: "SYNC_COMPLETE",
       jobsSynced: jobs.length,
+      profileSynced,
+      applicationsSynced,
       success: true,
     });
   } catch (error) {
@@ -1169,12 +1233,24 @@ async function generateJobMatchScore(jobData: any): Promise<number> {
 }
 
 async function getProfile(): Promise<any> {
+  const flatManagerProfile = await getProfileForAutofill().catch(() => ({} as Record<string, any>));
   return new Promise((resolve) => {
     chrome.storage.local.get(["profile", "candidate_profile"], (result) => {
-      const p = result.profile;
-      const cp = result.candidate_profile;
-      if (p && (p.fullName || p.email)) resolve(p);
-      else resolve(cp || p || null);
+      const direct = result.profile && typeof result.profile === "object" ? result.profile : {};
+      const merged: Record<string, any> = { ...direct };
+      // Prefer non-empty ProfileManager edits when available
+      for (const [k, v] of Object.entries(flatManagerProfile || {})) {
+        if (v !== undefined && v !== null && String(v).trim() !== "" && v !== 0) {
+          merged[k] = v;
+        }
+      }
+      const hasMeaningfulProfile = Boolean(
+        String(merged.fullName || "").trim() ||
+        String(merged.email || "").trim() ||
+        String(merged.currentDesignation || "").trim() ||
+        String(merged.technicalSkills || "").trim(),
+      );
+      resolve(hasMeaningfulProfile ? merged : null);
     });
   });
 }
@@ -1338,6 +1414,13 @@ async function syncFromBackend(backendUrl: string): Promise<void> {
 
   async function handleResumeParse(message: any, sendResponse: (response: any) => void) {
     try {
+      const rawText = typeof message.fileData === "string"
+        ? message.fileData
+        : String(message.fileData?.text || "");
+      if (rawText.trim()) {
+        sendResponse({ type: "RESUME_PARSED", success: true, data: parseResume(rawText) });
+        return;
+      }
       const response = await sendMessageToContent({ type: "RESUME_PARSE_INTERNAL", fileData: message.fileData });
       sendResponse(response);
     } catch (error) {

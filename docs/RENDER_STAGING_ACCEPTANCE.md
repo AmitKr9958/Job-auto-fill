@@ -10,7 +10,7 @@
 ## 1. Observed Live Probe & Tooling Diagnosis
 - **DNS & TLS Probes (`2026-12-06` & `2026-12-07`):**
   - `jobpilot-pro-api-staging.onrender.com` resolved to `216.24.57.16` and `216.24.57.18` (port `443`).
-  - Verbose `curl.exe -v` connected over TLS (`ALPN: server accepted http/1.1`), sent `GET /api/v1/health HTTP/1.1`, and hung receiving **`0` bytes** across `20s`, `25s`, `65s`, and `110s` timeouts (`curl exit 28` reproduced before and after code changes, including on `2026-12-07` in `task-2212`).
+  - Verbose HTTPS probes connected over TLS, sent `GET`, and hung returning **`0` bytes** across `15s–110s` timeouts (`CURL_EXIT=28` reproduced on `2026-12-06` and `2026-12-07`, including `/api/v1/ready` `RENDER_HTTP=000 TIME=15.002644 SIZE=0`).
   - Historical pre-push baseline (`2026-12-05T17:44:05Z`) had previously responded on commit `ea9eae97dd06ca7c24418f91d9de07494e1023a5`.
 - **Execution Environment Access Constraint:** `RENDER_API_KEY`, `render` CLI, and Render MCP integrations are not present in this environment, so live Render service logs, suspend state, deploy events, persistent disk attachments, and live dashboard environment variables could not be inspected or mutated.
 
@@ -32,7 +32,7 @@
    - `SECRET_KEY` (`>= 32` chars, distinct, strong random)
    - `RESUME_ENCRYPTION_KEY` (`>= 32` chars, distinct from `SECRET_KEY` and `OAUTH_ENCRYPTION_KEY`)
    - `OAUTH_ENCRYPTION_KEY` (`>= 32` chars, distinct from `SECRET_KEY` and `RESUME_ENCRYPTION_KEY`)
-   - `DATABASE_URL` (PostgreSQL staging URL; verify Alembic at `a1b2c3d4e5f6`)
+   - `DATABASE_URL` (PostgreSQL staging URL; verify Alembic upgrades to `e3f7a9c1b204`)
    - `BACKEND_CORS_ORIGINS` (exact JSON array matching `job-auto-fill-frontend` preview URL)
    - `REDIS_URL=""` (or valid Redis URL if provisioned)
 3. Check **Disks**: mount a persistent disk at `/app/data/artifacts` if durability across deploys is required.

@@ -32,6 +32,7 @@ class TokenPayload(BaseModel):
     type: str  # "access" | "refresh" | "password_reset" | "email_verify"
     jti: Optional[str] = None
     iat: Optional[datetime] = None
+    tv: Optional[int] = None
 
 
 def hash_password(plain: str) -> str:
@@ -52,7 +53,11 @@ def _active_algorithm() -> str:
     return alg
 
 
-def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(
+    user_id: int,
+    expires_delta: Optional[timedelta] = None,
+    token_version: int = 1,
+) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
@@ -61,6 +66,7 @@ def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None)
         # NOTE: no `nbf`. Emitting nbf=now makes PyJWT reject a just-issued
         # token when the clock second boundary lands between encode/decode.
         "jti": uuid.uuid4().hex,
+        "tv": int(token_version or 1),
         "exp": now
         + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)),
     }
@@ -68,7 +74,10 @@ def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None)
 
 
 def create_purpose_token(
-    user_id: int, purpose: str, expires_delta: Optional[timedelta] = None
+    user_id: int,
+    purpose: str,
+    expires_delta: Optional[timedelta] = None,
+    token_version: int = 1,
 ) -> str:
     """Issue a signed single-purpose token (password_reset or email_verify)."""
     if purpose not in {"password_reset", "email_verify"}:
@@ -84,6 +93,7 @@ def create_purpose_token(
         "type": purpose,
         "iat": now,
         "jti": uuid.uuid4().hex,
+        "tv": int(token_version or 1),
         "exp": now + (expires_delta or timedelta(minutes=default_minutes)),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=_active_algorithm())

@@ -109,18 +109,43 @@ function SettingsContent() {
   const [newPassword, setNewPassword] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordNotice, setPasswordNotice] = useState("");
+  const [prefs, setPrefs] = useState({
+    preferred_locations: "Remote",
+    target_designations: "",
+    required_skills: "",
+    min_salary: "",
+    max_salary: "",
+    remote_allowed: true,
+    company_exclusions: "",
+    skills_weight: 25,
+    experience_weight: 20,
+    location_weight: 5,
+    compensation_weight: 10,
+  });
+  const [prefsBusy, setPrefsBusy] = useState(false);
+  const [prefsNotice, setPrefsNotice] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     setHostedConsentState(getHostedAIConsent());
     setCompanionTok(getCompanionToken());
-    const [registryResult, statusResult, todayResult, allUsageResult, bridge] = await Promise.allSettled([
+    const [registryResult, statusResult, todayResult, allUsageResult, bridge, prefResult] = await Promise.allSettled([
       api<Registry>("/api/v1/ai/providers"),
       api<Status>("/api/v1/ai/status"),
       api<AIUsageRow[]>("/api/v1/ai-usage/usage-today"),
       api<AIUsageRow[]>("/api/v1/ai-usage"),
       checkLocalBridgeStatus(),
+      api<{
+        preferred_locations?: string;
+        target_designations?: string;
+        required_skills?: string;
+        min_salary?: number | null;
+        max_salary?: number | null;
+        remote_allowed?: boolean;
+        company_exclusions?: string;
+        matching_weights_json?: string | null;
+      }>("/api/v1/users/me/preferences"),
     ]);
     if (registryResult.status === "fulfilled") setRegistry(registryResult.value);
     if (statusResult.status === "fulfilled") {
@@ -138,6 +163,28 @@ function SettingsContent() {
     if (todayResult.status === "fulfilled") setUsageToday(todayResult.value);
     if (allUsageResult.status === "fulfilled") setUsageTotal(allUsageResult.value);
     if (bridge.status === "fulfilled") setBridgeStatus(bridge.value);
+    if (prefResult.status === "fulfilled") {
+      const p = prefResult.value;
+      let w = { skills_match: 0.25, experience_match: 0.2, location_match: 0.05, compensation_match: 0.1 };
+      if (p.matching_weights_json) {
+        try {
+          w = { ...w, ...JSON.parse(p.matching_weights_json) };
+        } catch { /* keep defaults */ }
+      }
+      setPrefs({
+        preferred_locations: p.preferred_locations || "",
+        target_designations: p.target_designations || "",
+        required_skills: p.required_skills || "",
+        min_salary: p.min_salary != null ? String(p.min_salary) : "",
+        max_salary: p.max_salary != null ? String(p.max_salary) : "",
+        remote_allowed: p.remote_allowed !== false,
+        company_exclusions: p.company_exclusions || "",
+        skills_weight: Math.round((w.skills_match ?? 0.25) * 100),
+        experience_weight: Math.round((w.experience_match ?? 0.2) * 100),
+        location_weight: Math.round((w.location_match ?? 0.05) * 100),
+        compensation_weight: Math.round((w.compensation_match ?? 0.1) * 100),
+      });
+    }
     const failure = [registryResult, statusResult].find(
       (result) => result.status === "rejected",
     );
@@ -152,7 +199,8 @@ function SettingsContent() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   async function testLocalBridge() {
@@ -202,6 +250,38 @@ function SettingsContent() {
       setError(err instanceof ApiError ? err.detail : "Password update failed.");
     } finally {
       setPasswordBusy(false);
+    }
+  }
+
+  async function savePreferences(event: React.FormEvent) {
+    event.preventDefault();
+    setPrefsBusy(true);
+    setError("");
+    setPrefsNotice("");
+    try {
+      await api("/api/v1/users/me/preferences", {
+        method: "PUT",
+        body: JSON.stringify({
+          preferred_locations: prefs.preferred_locations,
+          target_designations: prefs.target_designations,
+          required_skills: prefs.required_skills,
+          min_salary: prefs.min_salary.trim() ? Number(prefs.min_salary) : null,
+          max_salary: prefs.max_salary.trim() ? Number(prefs.max_salary) : null,
+          remote_allowed: prefs.remote_allowed,
+          company_exclusions: prefs.company_exclusions,
+          matching_weights_json: JSON.stringify({
+            skills_match: Math.max(0.01, prefs.skills_weight / 100),
+            experience_match: Math.max(0.01, prefs.experience_weight / 100),
+            location_match: Math.max(0.01, prefs.location_weight / 100),
+            compensation_match: Math.max(0.01, prefs.compensation_weight / 100),
+          }),
+        }),
+      });
+      setPrefsNotice("Job matching preferences saved.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not save preferences.");
+    } finally {
+      setPrefsBusy(false);
     }
   }
 
@@ -505,27 +585,162 @@ function SettingsContent() {
             </Card>
 
             <Card className="p-5">
+              <h2 className="font-semibold">Job discovery &amp; matching preferences</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Feeds deterministic match weights, salary guardrails, and target locations.
+              </p>
+              <form onSubmit={savePreferences} className="mt-3 space-y-2.5 text-sm">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Preferred locations</span>
+                  <input
+                    value={prefs.preferred_locations}
+                    onChange={(e) => setPrefs((p) => ({ ...p, preferred_locations: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Target roles / designations</span>
+                  <input
+                    value={prefs.target_designations}
+                    onChange={(e) => setPrefs((p) => ({ ...p, target_designations: e.target.value }))}
+                    placeholder="Data Analyst, BI Engineer, Backend Engineer"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Core required skills (comma-separated)</span>
+                  <input
+                    value={prefs.required_skills}
+                    onChange={(e) => setPrefs((p) => ({ ...p, required_skills: e.target.value }))}
+                    placeholder="Python, SQL, Power BI, FastAPI"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Excluded companies (comma-separated)</span>
+                  <input
+                    value={prefs.company_exclusions}
+                    onChange={(e) => setPrefs((p) => ({ ...p, company_exclusions: e.target.value }))}
+                    placeholder="Companies to filter out"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-600">Min salary</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={prefs.min_salary}
+                      onChange={(e) => setPrefs((p) => ({ ...p, min_salary: e.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-600">Max salary</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={prefs.max_salary}
+                      onChange={(e) => setPrefs((p) => ({ ...p, max_salary: e.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <label className="block">
+                    <span className="text-slate-600">Skills weight ({prefs.skills_weight}%)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={prefs.skills_weight}
+                      onChange={(e) => setPrefs((p) => ({ ...p, skills_weight: Number(e.target.value) || 0 }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-slate-600">Experience weight ({prefs.experience_weight}%)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={prefs.experience_weight}
+                      onChange={(e) => setPrefs((p) => ({ ...p, experience_weight: Number(e.target.value) || 0 }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-slate-600">Location weight ({prefs.location_weight}%)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={prefs.location_weight}
+                      onChange={(e) => setPrefs((p) => ({ ...p, location_weight: Number(e.target.value) || 0 }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-slate-600">Compensation weight ({prefs.compensation_weight}%)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={prefs.compensation_weight}
+                      onChange={(e) => setPrefs((p) => ({ ...p, compensation_weight: Number(e.target.value) || 0 }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={prefs.remote_allowed}
+                    onChange={(e) => setPrefs((p) => ({ ...p, remote_allowed: e.target.checked }))}
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                  />
+                  Include remote roles
+                </label>
+                <button type="submit" disabled={prefsBusy} className={buttonSecondary}>
+                  {prefsBusy ? "Saving…" : "Save preferences"}
+                </button>
+                {prefsNotice ? (
+                  <p className="rounded bg-emerald-50 p-2 text-xs text-emerald-800">{prefsNotice}</p>
+                ) : null}
+              </form>
+            </Card>
+
+            <Card className="p-5">
               <h2 className="font-semibold">Account security — Change password</h2>
               <form onSubmit={changePassword} className="mt-3 space-y-2">
-                <input
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Current password"
-                  aria-label="Current password"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                />
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="New password (min 8 chars, mixed case & digit)"
-                  aria-label="New password"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                />
+                <label className="block">
+                  <span className="sr-only">Current password</span>
+                  <input
+                    type="password"
+                    required
+                    maxLength={72}
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Current password"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="sr-only">New password</span>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    maxLength={72}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="New password (min 8 chars, mixed case & digit)"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </label>
                 <button type="submit" disabled={passwordBusy} className={buttonPrimary}>
                   {passwordBusy ? "Updating…" : "Update password"}
                 </button>

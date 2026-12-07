@@ -34,10 +34,10 @@ const styles = `
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     width: 360px;
-    height: 500px;
+    max-height: 580px;
     color: #1f2937;
     background: #f9fafb;
-    overflow: hidden;
+    overflow-y: auto;
   }
   .container { padding: 12px; display: flex; flex-direction: column; height: 100%; }
   h1 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
@@ -97,6 +97,8 @@ export default function Popup() {
     failed: number;
     skipped: number;
   } | null>(null);
+  const [questionDraft, setQuestionDraft] = useState("");
+  const [generatedAnswer, setGeneratedAnswer] = useState("");
 
   useEffect(() => {
     loadData();
@@ -157,8 +159,12 @@ export default function Popup() {
         backendUrl,
       });
       if (res?.success) {
-        const updatedJobs = await getStorage("jobs", []);
+        const [updatedJobs, profRes] = await Promise.all([
+          getStorage("jobs", []),
+          res.profileSynced ? sendMessageToBackground({ type: "PROFILE_GET" }).catch(() => null) : Promise.resolve(null),
+        ]);
         setJobs(updatedJobs);
+        if (profRes?.success && profRes.data) setProfile(profRes.data);
         showNotification(`Synced ${res.jobsSynced ?? updatedJobs.length} jobs from backend`, "success");
       } else {
         showNotification(res?.error || "Failed to sync jobs from backend", "error");
@@ -215,7 +221,7 @@ export default function Popup() {
         allowSensitive: false,
       });
 
-      if (response?.success) {
+      if (response && (response.filledFields !== undefined || response.totalFields !== undefined)) {
         const verified = response.verified ?? response.filledFields ?? 0;
         const needsReview = response.needsReview ?? 0;
         const failed = response.failed ?? 0;
@@ -228,7 +234,12 @@ export default function Popup() {
           failed,
           skipped,
         });
-        showNotification(`Verified ${verified}/${response.totalFields ?? verified} fields (manual submit required)`, "success");
+        showNotification(
+          needsReview > 0
+            ? `Verified ${verified}/${response.totalFields ?? verified} • ${needsReview} need manual review`
+            : `Verified ${verified}/${response.totalFields ?? verified} fields (manual submit required)`,
+          failed > 0 || needsReview > 0 ? "info" : "success",
+        );
         setApplicationStatus("autofilled");
       } else {
         showNotification(response?.error || "Autofill failed", "error");
@@ -250,10 +261,10 @@ export default function Popup() {
       });
 
       if (response?.success && response.data?.answer) {
-        showNotification("Answer generated", "success");
-        // In a real app, you'd display the answer here
+        setGeneratedAnswer(String(response.data.answer));
+        showNotification("Answer generated — review before pasting", "success");
       } else {
-        showNotification("Failed to generate answer", "error");
+        showNotification(response?.error || "Failed to generate answer", "error");
       }
     } catch (error) {
       showNotification("Failed to generate answer", "error");
@@ -353,8 +364,40 @@ export default function Popup() {
           <div className="job-meta" style={{ marginTop: 4 }}>
             Manual submit only: JobPilot never clicks final Submit automatically.
           </div>
+          {pageContext.stepInfo?.isMultiStep && (
+            <div className="job-meta" style={{ marginTop: 4, color: "#4338ca" }}>
+              Multi-step wizard: Step {pageContext.stepInfo.currentStepIndex + 1} of {pageContext.stepInfo.totalSteps}
+            </div>
+          )}
         </div>
       )}
+
+      <div className="section">
+        <div className="section-title">Screening Answer Draft</div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            value={questionDraft}
+            onChange={(e) => setQuestionDraft(e.target.value)}
+            placeholder="Paste question (e.g. Why join us?)"
+            style={{ flex: 1, fontSize: 12, padding: "6px 8px", border: "1px solid #d1d5db", borderRadius: 6 }}
+          />
+          <button
+            className="btn btn-secondary"
+            disabled={!questionDraft.trim() || status === "loading"}
+            onClick={() => generateAnswer(questionDraft.trim())}
+          >
+            Draft
+          </button>
+        </div>
+        {generatedAnswer && (
+          <textarea
+            readOnly
+            rows={4}
+            value={generatedAnswer}
+            style={{ width: "100%", marginTop: 6, fontSize: 11, padding: 6, border: "1px solid #d1d5db", borderRadius: 6 }}
+          />
+        )}
+      </div>
 
       {profile && (
         <div className="section">

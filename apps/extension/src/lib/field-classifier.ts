@@ -13,7 +13,7 @@ export type SemanticType =
   | "technicalSkills" | "softSkills" | "certifications" | "programmingLanguages" | "tools"
   | "linkedIn" | "github" | "portfolio" | "website"
   | "whyInterested" | "whyHireYou" | "describeExperience" | "technologyExperience"
-  | "leadership" | "workAuthorization" | "relocation" | "other";
+  | "leadership" | "workAuthorization" | "relocation" | "resume" | "other";
 
 export type Category = "identity" | "location" | "professional" | "compensation" | "education" | "skills" | "online" | "screening" | "other";
 
@@ -82,6 +82,7 @@ const RULES: Rule[] = [
   { type: "leadership", pattern: /\b(leadership|led\s*a\s*team|team\s*lead|mentor(ed|ing)?)\b/i },
   { type: "workAuthorization", pattern: /\b(work[.\s_-]*authori[sz]ation|authorized[.\s_-]*to[.\s_-]*work|work[.\s_-]*permit|visa[.\s_-]*status|right[.\s_-]*to[.\s_-]*work)\b/i },
   { type: "relocation", pattern: /\b(relocat(e|ion)|willing\s*to\s*move|open\s*to\s*relocation)\b/i },
+  { type: "resume", pattern: /\b(resume|cv|curriculum\s*vitae|upload\s*(file|resume|cv))\b/i },
 ];
 
 const CATEGORY: Record<SemanticType, Category> = {
@@ -95,7 +96,7 @@ const CATEGORY: Record<SemanticType, Category> = {
   linkedIn: "online", github: "online", portfolio: "online", website: "online",
   whyInterested: "screening", whyHireYou: "screening", describeExperience: "screening",
   technologyExperience: "screening", leadership: "screening", workAuthorization: "screening", relocation: "screening",
-  other: "other",
+  resume: "other", other: "other",
 };
 
 const WEIGHTS: Record<string, number> = {
@@ -103,6 +104,9 @@ const WEIGHTS: Record<string, number> = {
 };
 
 export function classifyField(signals: FieldSignals): Classification {
+  if (signals?.type === "file") {
+    return { semantic: "resume", category: "other", confidence: 0.9, source: "type", needsApproval: true };
+  }
   const scores: Record<string, number> = {};
   const sources: Record<string, string> = {};
   for (const [signal, weight] of Object.entries(WEIGHTS)) {
@@ -164,6 +168,14 @@ export interface ProfileValue { value: any; source: string; }
 /** Read a value from the central profile using semantic aliases. */
 export function valueForProfile(profile: any, semantic: SemanticType): ProfileValue | null {
   if (!profile || semantic === "other") return null;
+  if (semantic === "resume") {
+    const resumeTitle =
+      profile.resumeTitle ||
+      profile.masterResumeTitle ||
+      (Array.isArray(profile.resumes) && profile.resumes[0]?.title) ||
+      "manual-file-picker";
+    return { value: String(resumeTitle), source: "profile.resume" };
+  }
   const keys = ALIASES[semantic] || [semantic];
   for (const key of keys) {
     if (profile[key] !== undefined && profile[key] !== null && profile[key] !== "") {

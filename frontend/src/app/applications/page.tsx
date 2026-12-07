@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Download, FileText, Loader2, Save } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -26,7 +26,20 @@ interface Application {
   submission_date?: string | null;
   reviewed: boolean;
   notes?: string | null;
+  reminder_at?: string | null;
+  reminder_note?: string | null;
   created_at: string;
+}
+
+interface InterviewRecord {
+  id: number;
+  job_id?: number | null;
+  application_id?: number | null;
+  stage: string;
+  status: string;
+  scheduled_date?: string | null;
+  interviewer?: string | null;
+  notes?: string | null;
 }
 
 const STATUSES = [
@@ -59,22 +72,31 @@ function ApplicationsContent() {
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notes, setNotes] = useState<Record<number, string>>({});
+  const [remDates, setRemDates] = useState<Record<number, string>>({});
   const [confirming, setConfirming] = useState<Record<number, boolean>>({});
   const [eventsMap, setEventsMap] = useState<Record<number, { id: number; event_type: string; payload?: string | null; created_at: string }[]>>({});
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
+  const [interviews, setInterviews] = useState<InterviewRecord[]>([]);
+  const [newInterview, setNewInterview] = useState({ appId: "", stage: "technical", scheduled_date: "", interviewer: "" });
+  const [interviewBusy, setInterviewBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [result, remResult] = await Promise.all([
+      const [result, remResult, intResult] = await Promise.all([
         api<{ items: Application[] }>("/api/v1/applications?page=1&page_size=100"),
-        api<ReminderItem[]>("/api/v1/applications/reminders/upcoming?days=30").catch(() => []),
+        api<ReminderItem[]>("/api/v1/applications/reminders/upcoming?days=30"),
+        api<InterviewRecord[]>("/api/v1/interviews"),
       ]);
       setApplications(result.items);
       setReminders(remResult);
+      setInterviews(Array.isArray(intResult) ? intResult : []);
       setNotes(
         Object.fromEntries(result.items.map((item) => [item.id, item.notes || ""])),
+      );
+      setRemDates(
+        Object.fromEntries(result.items.map((item) => [item.id, item.reminder_at ? item.reminder_at.slice(0, 10) : ""])),
       );
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Could not load applications.");
@@ -84,7 +106,8 @@ function ApplicationsContent() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   async function update(application: Application, changes: Partial<Application>) {
@@ -99,6 +122,8 @@ function ApplicationsContent() {
       setApplications((current) =>
         current.map((item) => (item.id === updated.id ? updated : item)),
       );
+      const remResult = await api<ReminderItem[]>("/api/v1/applications/reminders/upcoming?days=30").catch(() => null);
+      if (remResult) setReminders(remResult);
       setNotice("Application updated.");
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Update failed.");
@@ -128,6 +153,57 @@ function ApplicationsContent() {
       setError(err instanceof ApiError ? err.detail : "Submission could not be recorded.");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function addInterview(event: React.FormEvent) {
+    event.preventDefault();
+    const app = applications.find((a) => String(a.id) === newInterview.appId);
+    if (!app) {
+      setError("Select an application first to schedule an interview.");
+      return;
+    }
+    setInterviewBusy(true);
+    setError("");
+    try {
+      const created = await api<InterviewRecord>("/api/v1/interviews", {
+        method: "POST",
+        body: JSON.stringify({
+          job_id: app.job_id,
+          application_id: app.id,
+          stage: newInterview.stage,
+          scheduled_date: newInterview.scheduled_date || null,
+          interviewer: newInterview.interviewer || null,
+        }),
+      });
+      setInterviews((prev) => [created, ...prev]);
+      setNewInterview({ appId: "", stage: "technical", scheduled_date: "", interviewer: "" });
+      setNotice("Interview round recorded.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not record interview.");
+    } finally {
+      setInterviewBusy(false);
+    }
+  }
+
+  async function updateInterviewStatus(id: number, status: string) {
+    try {
+      const updated = await api<InterviewRecord>(`/api/v1/interviews/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      setInterviews((prev) => prev.map((it) => (it.id === id ? updated : it)));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not update interview.");
+    }
+  }
+
+  async function removeInterview(id: number) {
+    try {
+      await api(`/api/v1/interviews/${id}`, { method: "DELETE" });
+      setInterviews((prev) => prev.filter((it) => it.id !== id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not delete interview.");
     }
   }
 
@@ -162,7 +238,7 @@ function ApplicationsContent() {
     ]);
     const escapeCsvCell = (value: unknown) => {
       const s = String(value ?? "");
-      const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
       return `"${safe.replace(/"/g, '""')}"`;
     };
     const csv = [header, ...rows]
@@ -178,13 +254,10 @@ function ApplicationsContent() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
 
-  const filtered = useMemo(
-    () =>
-      statusFilter === "All"
-        ? applications
-        : applications.filter((item) => item.status === statusFilter),
-    [applications, statusFilter],
-  );
+  const filtered =
+    statusFilter === "All"
+      ? applications
+      : applications.filter((item) => item.status === statusFilter);
 
   return (
     <>
@@ -232,13 +305,103 @@ function ApplicationsContent() {
               <li key={rem.id}>
                 <span className="font-medium text-slate-800">{rem.job_title || `App #${rem.id}`}</span>
                 {rem.job_company ? ` (${rem.job_company})` : ""} · {rem.status}
-                {rem.interview_at ? ` · Interview: ${rem.interview_at.slice(0, 10)}` : ""}
                 {rem.reminder_at ? ` · Reminder: ${rem.reminder_at.slice(0, 10)}` : ""}
               </li>
             ))}
           </ul>
         </Card>
       ) : null}
+
+      <Card className="mb-4 p-4">
+        <h2 className="text-sm font-semibold text-slate-900">Interview tracker ({interviews.length})</h2>
+        {applications.length > 0 ? (
+          <form onSubmit={addInterview} className="mt-3 grid gap-2 sm:grid-cols-5">
+            <select
+              required
+              aria-label="Interview application"
+              value={newInterview.appId}
+              onChange={(e) => setNewInterview((c) => ({ ...c, appId: e.target.value }))}
+              className={inputClass}
+            >
+              <option value="">Select application…</option>
+              {applications.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.job_title || `Job #${a.job_id}`}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Interview stage"
+              value={newInterview.stage}
+              onChange={(e) => setNewInterview((c) => ({ ...c, stage: e.target.value }))}
+              className={inputClass}
+            >
+              <option value="phone">Phone</option>
+              <option value="technical">Technical</option>
+              <option value="panel">Panel</option>
+              <option value="final">Final</option>
+            </select>
+            <input
+              type="date"
+              aria-label="Interview date"
+              value={newInterview.scheduled_date}
+              onChange={(e) => setNewInterview((c) => ({ ...c, scheduled_date: e.target.value }))}
+              className={inputClass}
+            />
+            <input
+              placeholder="Interviewer"
+              aria-label="Interviewer name"
+              value={newInterview.interviewer}
+              onChange={(e) => setNewInterview((c) => ({ ...c, interviewer: e.target.value }))}
+              className={inputClass}
+            />
+            <button type="submit" disabled={interviewBusy} className={buttonPrimary}>
+              {interviewBusy ? "Saving…" : "Add interview"}
+            </button>
+          </form>
+        ) : null}
+        {interviews.length > 0 ? (
+          <ul className="mt-3 divide-y divide-slate-100 text-xs">
+            {interviews.map((it) => {
+              const linkedApp = applications.find((a) => a.id === it.application_id || a.job_id === it.job_id);
+              const jobLabel = linkedApp?.job_title || (it.job_id ? `Job #${it.job_id}` : "Interview");
+              return (
+              <li key={it.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>
+                  <strong className="uppercase">{it.stage}</strong>
+                  {" · "}{jobLabel}{linkedApp?.job_company ? ` (${linkedApp.job_company})` : ""}
+                  {it.scheduled_date ? ` · ${it.scheduled_date}` : ""}
+                  {it.interviewer ? ` · ${it.interviewer}` : ""}
+                </span>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label={`Interview ${it.id} status`}
+                    value={it.status}
+                    onChange={(e) => void updateInterviewStatus(it.id, e.target.value)}
+                    className="rounded border border-slate-300 bg-white px-2 py-1"
+                  >
+                    <option value="upcoming">upcoming</option>
+                    <option value="completed">completed</option>
+                    <option value="passed">passed</option>
+                    <option value="failed">failed</option>
+                    <option value="declined">declined</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void removeInterview(it.id)}
+                    className="text-rose-600 hover:underline"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">No interview stages recorded yet.</p>
+        )}
+      </Card>
 
       {loading ? (
         <Loading label="Loading applications…" />
@@ -316,7 +479,8 @@ function ApplicationsContent() {
                     onClick={() =>
                       void update(application, {
                         notes: notes[application.id] || "",
-                      })
+                        reminder_at: remDates[application.id] ? `${remDates[application.id]}T09:00:00Z` : null,
+                      } as Partial<Application>)
                     }
                     disabled={busyId === application.id}
                     className={buttonSecondary}
@@ -360,21 +524,35 @@ function ApplicationsContent() {
                 </ul>
               ) : null}
 
-              <label className="mt-3 block">
-                <span className="sr-only">Notes</span>
-                <textarea
-                  rows={2}
-                  value={notes[application.id] || ""}
-                  onChange={(event) =>
-                    setNotes((current) => ({
-                      ...current,
-                      [application.id]: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  placeholder="Interview notes, contacts, next action…"
-                />
-              </label>
+              <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+                <label className="block">
+                  <span className="sr-only">Notes</span>
+                  <textarea
+                    rows={2}
+                    value={notes[application.id] || ""}
+                    onChange={(event) =>
+                      setNotes((current) => ({
+                        ...current,
+                        [application.id]: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    placeholder="Interview notes, contacts, next action…"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-medium text-slate-500">Follow-up reminder</span>
+                  <input
+                    type="date"
+                    aria-label={`Follow-up reminder ${application.id}`}
+                    value={remDates[application.id] || ""}
+                    onChange={(e) =>
+                      setRemDates((c) => ({ ...c, [application.id]: e.target.value }))
+                    }
+                    className={`${inputClass} mt-1 w-auto`}
+                  />
+                </label>
+              </div>
 
               <div className="mt-3 flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2">

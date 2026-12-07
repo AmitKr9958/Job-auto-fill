@@ -25,14 +25,17 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setApiLabel(apiBaseLabel());
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("reason") === "expired") {
-      setNotice("Your session expired. Sign in again to continue.");
-    }
-    const resolvedNext = safeNext(params.get("next"));
-    setNextPath(resolvedNext);
-    if (auth.ready && auth.user) router.replace(resolvedNext);
+    const timer = window.setTimeout(() => {
+      setApiLabel(apiBaseLabel());
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("reason") === "expired") {
+        setNotice("Your session expired. Sign in again to continue.");
+      }
+      const resolvedNext = safeNext(params.get("next"));
+      setNextPath(resolvedNext);
+      if (auth.ready && auth.user) router.replace(resolvedNext);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [auth.ready, auth.user, router]);
 
   async function onSubmit(event: React.FormEvent) {
@@ -143,6 +146,14 @@ export default function LoginPage() {
               Create one
             </Link>
           </p>
+          <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-600">
+            <Link href="/forgot-password" className="font-medium text-indigo-700 hover:underline">
+              Forgot password?
+            </Link>
+            <Link href="/verify-email" className="font-medium text-indigo-700 hover:underline">
+              Verify email
+            </Link>
+          </div>
           <p className="mt-8 text-[11px] text-slate-400">
             API: {apiLabel}
           </p>

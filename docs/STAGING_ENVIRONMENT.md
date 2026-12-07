@@ -1,6 +1,6 @@
 # JobPilot Pro — Staging Environment
 
-**Status:** Render staging backend (`srv-dc9ea4rm8hqs7394h6gg`) is **LIVE** (`https://jobpilot-pro-api-staging.onrender.com`, verified HTTP 200 `/api/v1/health` + `/api/v1/version` on pre-push commit `ea9eae97dd06ca7c24418f91d9de07494e1023a5`). Vercel staging preview project `job-auto-fill-frontend` (`prj_8yqrIgiaoXmZelayiblX5VZ0j2sH`) is linked and configured with `NEXT_PUBLIC_API_URL=https://jobpilot-pro-api-staging.onrender.com` for `feature/production-hardening` (`jobpilot-pro.vercel.app` untouched).
+**Status:** Render staging (`srv-dc9ea4rm8hqs7394h6gg`) is **BLOCKED / UNREACHABLE** (`https://jobpilot-pro-api-staging.onrender.com/api/v1/ready` times out over TLS returning `0` bytes / `CURL_EXIT=28`; pre-push commit `ea9eae97dd06ca7c24418f91d9de07494e1023a5` had previously responded on 2026-12-05). Vercel staging preview project `job-auto-fill-frontend` (`prj_8yqrIgiaoXmZelayiblX5VZ0j2sH`) is linked and configured with `NEXT_PUBLIC_API_URL=https://jobpilot-pro-api-staging.onrender.com` for `feature/production-hardening` (`jobpilot-pro.vercel.app` untouched).
 
 **Before redeploying `feature/production-hardening` to Render:** Add `RESUME_ENCRYPTION_KEY` and `OAUTH_ENCRYPTION_KEY` (>= 32 chars each, distinct from `SECRET_KEY`) in the Render Environment Variables dashboard (also declared in `render.yaml`), because `ENVIRONMENT=production` fails closed when either key is missing.
 
@@ -35,7 +35,7 @@ Key rule: a Render container **cannot** reach the user's home computer at `127.0
 |---|---|---|
 | Render staging service ID | `srv-dc9ea4rm8hqs7394h6gg` | Historical; verify in the Render dashboard |
 | Render workspace | `tea-daaqqie7bikc73flqap0` | Historical; verify |
-| Render host | `jobpilot-pro-api-staging.onrender.com` | **LIVE** (pre-push `ea9eae97`, `database: ok`; needs `RESUME_ENCRYPTION_KEY` & `OAUTH_ENCRYPTION_KEY` in Render dashboard before sync) |
+| Render host | `jobpilot-pro-api-staging.onrender.com` | **BLOCKED** (TLS connects, `0` bytes / `CURL_EXIT=28` on 2026-12-06/07; dashboard access needed to inspect logs, sync `feature/production-hardening`, and confirm keys) |
 | Neon project | `winter-night-83891124` | Historical; verify the staging branch exists |
 | Vercel app `jobpilot-pro.vercel.app` | — | **Not this application** (307 redirect); do not overwrite |
 | Branch | `feature/production-hardening` | Local and remote (`94c348f` at audit start) |
@@ -51,7 +51,7 @@ Never point production domains, production Neon, or production environment varia
 | Setting | Value |
 |---|---|
 | Service type | Docker (`render.yaml`: `dockerfilePath: ./backend/Dockerfile`, `dockerContext: .`) |
-| Entrypoint | `alembic -c /app/alembic.ini upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000` |
+| Entrypoint | `alembic -c /app/alembic.ini upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-keep-alive 30` |
 | Health check | `/api/v1/health` (expect `200`, `database: ok`) |
 | Version check | `/api/v1/version` (commit SHA without internal environment/service IDs) |
 | Persistent storage caveat | Mount persistent disk at `/app/data/artifacts` if uploaded `.enc` resumes must survive container restarts/redeploys |
@@ -87,7 +87,7 @@ Never commit secrets. Use Render/Neon/Vercel secret managers. Do not paste keys 
 3. Inspect migration history: `alembic current`, `alembic heads`, `alembic history --verbose`.
 4. Back up/export the staging branch (or create a fresh branch) before migrating.
 5. Run `alembic upgrade head` against the staging URL only.
-6. Verify `alembic current` = `a1b2c3d4e5f6` (head) and run the PostgreSQL integration tests against a `*_test`/`*_ci` database, not staging.
+6. Verify `alembic current` = `e3f7a9c1b204` (head) and run the PostgreSQL integration tests against a `*_test`/`*_ci` database, not staging.
 7. The `f4b8d2e6c910_fix_saved_job_uniqueness` migration is **not downgradeable** by design; plan a forward-fix if a rollback is needed.
 
 ---

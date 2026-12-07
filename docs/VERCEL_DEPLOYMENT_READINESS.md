@@ -2,8 +2,8 @@
 
 **Target Vercel Project:** `job-auto-fill-frontend` (`prj_8yqrIgiaoXmZelayiblX5VZ0j2sH`, team `team_8FwZlJizSj5Nt1XjVsKGOncY`)  
 **Repository & Branch:** `AmitKr9958/Job-auto-fill` (`feature/production-hardening`)  
-**Verified Preview Deployment (at `c10e9f4`):** `dpl_Ekvp6qW3n9Trox5g3veNU1dQXtiQ` — **`READY`**  
-**Verified Preview URL (`c10e9f4`):** `https://job-auto-fill-frontend-3k1cwnc27-amitkr9958-4959s-projects.vercel.app`  
+**Verified Preview Deployment (`4233dfc`):** `dpl_Fq6wQ7D2jV4ie7Ph2xQspKPs4MsZ` — **`READY`**  
+**Verified Preview URL (`4233dfc`):** `https://job-auto-fill-frontend-bne5ol06t-amitkr9958-4959s-projects.vercel.app`  
 **Protected Separate App (Untouched):** `jobpilot-pro.vercel.app`  
 **Verdict:** **PASS (Preview Deployment READY, HTTP 200 & Security Headers Verified)** | **Live Preview ↔ Render E2E: BLOCKED (Render unreachable)**
 
@@ -19,7 +19,7 @@
   - Status: **`200 OK`** (`text/html; charset=utf-8`)
   - `Content-Security-Policy`: `default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://jobpilot-pro-api-staging.onrender.com http://127.0.0.1:11435 http://localhost:11435; worker-src 'self' blob:`
   - Security Headers Confirmed: `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(), microphone=(), camera=()`, `X-Robots-Tag: noindex`.
-- **Local Staging Build Parity (`task-2187` & `task-2212`):** `tsc.cmd --noEmit` (`EXIT=0`), `next build` (`11/11` routes), `STATIC_LOCAL=0`, `SERVER_LOCAL=0`, `STATIC_STAGING=1`.
+- **Local Staging Build & Lint Parity:** `npm.cmd run lint` (`eslint . --max-warnings=0 && tsc --noEmit`) `EXIT=0`, `next build` (`15/15` static routes), `STATIC_LOCAL_HITS=0`.
 
 ---
 

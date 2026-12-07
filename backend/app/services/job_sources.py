@@ -30,6 +30,10 @@ USER_AGENT = "JobPilotPro/1.0 (+https://github.com/AmitKr9958/Job-auto-fill)"
 ARBEITNOW_URL = "https://www.arbeitnow.com/api/job-board-api"
 REMOTIVE_URL = "https://remotive.com/api/remote-jobs"
 ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/{country}/search/1"
+GREENHOUSE_URL = "https://boards-api.greenhouse.io/v1/boards/{board}/jobs"
+LEVER_URL = "https://api.lever.co/v0/postings/{board}"
+ASHBY_URL = "https://api.ashbyhq.com/posting-api/job-board/{board}"
+_BOARD_SLUG_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$")
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
@@ -37,7 +41,7 @@ _SPACE_RE = re.compile(r"\s+")
 
 def _safe_http_url(raw: Any) -> str:
     value = str(raw or "").strip()
-    if not value:
+    if not value or len(value) > 2048:
         return ""
     parsed = urlsplit(value)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
@@ -320,11 +324,219 @@ async def fetch_adzuna(
     return jobs
 
 
+def _parse_board_slugs(provider: str, explicit_slug: Optional[str] = None) -> list[str]:
+    env_key = f"JOB_BOARD_{provider.upper()}_SLUGS"
+    raw = explicit_slug or os.environ.get(env_key, "")
+    slugs: list[str] = []
+    for item in raw.split(","):
+        token = item.strip()
+        if not token:
+            continue
+        if not _BOARD_SLUG_RE.fullmatch(token):
+            raise JobSourceError(f"Invalid {provider} board slug")
+        slugs.append(token)
+    if not slugs:
+        raise SourceNotConfigured(
+            f"Pass board token as '{provider}:<company_slug>' or configure {env_key}"
+        )
+    return slugs[:5]
+
+
+async def fetch_greenhouse(
+    client: httpx.AsyncClient,
+    *,
+    keywords: str = "",
+    location: str = "",
+    limit: int = 50,
+    board_slug: Optional[str] = None,
+) -> list[SourceJob]:
+    """Fetch public jobs from official Greenhouse Boards JSON API (boards-api.greenhouse.io)."""
+    slugs = _parse_board_slugs("greenhouse", board_slug)
+    jobs: list[SourceJob] = []
+    for slug in slugs:
+        response = await client.get(
+            GREENHOUSE_URL.format(board=slug),
+            params={"content": "true"},
+            headers={"User-Agent": USER_AGENT},
+        )
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        payload = response.json()
+        rows = payload.get("jobs") if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            url = _safe_http_url(row.get("absolute_url"))
+            title = _text(row.get("title"))
+            loc_name = _text((row.get("location") or {}).get("name"))
+            if not (url and title):
+                continue
+            posted: Optional[date] = None
+            raw_dt = row.get("updated_at")
+            if isinstance(raw_dt, str):
+                try:
+                    posted = datetime.fromisoformat(raw_dt.replace("Z", "+00:00")).date()
+                except ValueError:
+                    posted = None
+            job = SourceJob(
+                source=f"greenhouse:{slug}",
+                extern_id=str(row.get("id") or url),
+                title=title[:512],
+                company_name=_text(row.get("company_name") or slug)[:255],
+                url=url,
+                location=loc_name[:512],
+                remote_allowed="remote" in loc_name.lower(),
+                job_description=_clip(row.get("content")),
+                posted_date=posted,
+                source_name="Greenhouse Board API",
+                attribution_url=f"https://boards.greenhouse.io/{slug}",
+            )
+            if _matches(job, keywords, location):
+                jobs.append(job)
+            if len(jobs) >= limit:
+                return jobs
+    return jobs
+
+
+async def fetch_lever(
+    client: httpx.AsyncClient,
+    *,
+    keywords: str = "",
+    location: str = "",
+    limit: int = 50,
+    board_slug: Optional[str] = None,
+) -> list[SourceJob]:
+    """Fetch public jobs from official Lever Postings JSON API (api.lever.co)."""
+    slugs = _parse_board_slugs("lever", board_slug)
+    jobs: list[SourceJob] = []
+    for slug in slugs:
+        response = await client.get(
+            LEVER_URL.format(board=slug),
+            params={"mode": "json"},
+            headers={"User-Agent": USER_AGENT},
+        )
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        rows = response.json()
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            url = _safe_http_url(row.get("hostedUrl"))
+            title = _text(row.get("text"))
+            cats = row.get("categories") or {}
+            loc_name = _text(cats.get("location"))
+            if not (url and title):
+                continue
+            posted: Optional[date] = None
+            created_ms = row.get("createdAt")
+            if isinstance(created_ms, (int, float)):
+                try:
+                    posted = datetime.fromtimestamp(created_ms / 1000.0, tz=timezone.utc).date()
+                except (OverflowError, OSError, ValueError):
+                    posted = None
+            desc = _clip(row.get("descriptionPlain") or row.get("description"))
+            job = SourceJob(
+                source=f"lever:{slug}",
+                extern_id=str(row.get("id") or url),
+                title=title[:512],
+                company_name=slug[:255],
+                url=url,
+                location=loc_name[:512],
+                remote_allowed="remote" in loc_name.lower() or str(row.get("workplaceType") or "").lower() == "remote",
+                employment_type=_text(cats.get("commitment"))[:128] or None,
+                job_description=desc,
+                posted_date=posted,
+                source_name="Lever Postings API",
+                attribution_url=f"https://jobs.lever.co/{slug}",
+            )
+            if _matches(job, keywords, location):
+                jobs.append(job)
+            if len(jobs) >= limit:
+                return jobs
+    return jobs
+
+
+async def fetch_ashby(
+    client: httpx.AsyncClient,
+    *,
+    keywords: str = "",
+    location: str = "",
+    limit: int = 50,
+    board_slug: Optional[str] = None,
+) -> list[SourceJob]:
+    """Fetch public jobs from official Ashby Posting JSON API (api.ashbyhq.com)."""
+    slugs = _parse_board_slugs("ashby", board_slug)
+    jobs: list[SourceJob] = []
+    for slug in slugs:
+        response = await client.get(
+            ASHBY_URL.format(board=slug),
+            headers={"User-Agent": USER_AGENT},
+        )
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        payload = response.json()
+        rows = payload.get("jobs") if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            url = _safe_http_url(row.get("jobUrl") or row.get("applyUrl"))
+            title = _text(row.get("title"))
+            loc_name = _text(row.get("location"))
+            if not (url and title):
+                continue
+            posted: Optional[date] = None
+            raw_dt = row.get("publishedAt")
+            if isinstance(raw_dt, str):
+                try:
+                    posted = datetime.fromisoformat(raw_dt.replace("Z", "+00:00")).date()
+                except ValueError:
+                    posted = None
+            job = SourceJob(
+                source=f"ashby:{slug}",
+                extern_id=str(row.get("id") or url),
+                title=title[:512],
+                company_name=slug[:255],
+                url=url,
+                location=loc_name[:512],
+                remote_allowed=bool(row.get("isRemote")) or "remote" in loc_name.lower(),
+                employment_type=_text(row.get("employmentType"))[:128] or None,
+                job_description=_clip(row.get("descriptionPlain") or row.get("descriptionHtml")),
+                posted_date=posted,
+                source_name="Ashby Posting API",
+                attribution_url=f"https://jobs.ashbyhq.com/{slug}",
+            )
+            if _matches(job, keywords, location):
+                jobs.append(job)
+            if len(jobs) >= limit:
+                return jobs
+    return jobs
+
+
 _FETCHERS = {
     "arbeitnow": fetch_arbeitnow,
     "remotive": fetch_remotive,
     "adzuna": fetch_adzuna,
+    "greenhouse": fetch_greenhouse,
+    "lever": fetch_lever,
+    "ashby": fetch_ashby,
 }
+
+
+def _split_source_token(token: str) -> tuple[str, Optional[str]]:
+    clean = token.strip()
+    if ":" in clean:
+        base, slug = clean.split(":", 1)
+        return base.strip().lower(), slug.strip() or None
+    return clean.lower(), None
 
 
 def supported_sources() -> list[dict[str, Any]]:
@@ -354,6 +566,30 @@ def supported_sources() -> list[dict[str, Any]]:
             "credentials_required": True,
             "coverage": "Country-specific; India (in) supported",
         },
+        {
+            "id": "greenhouse",
+            "name": "Greenhouse Public Boards",
+            "url": "https://boards-api.greenhouse.io/v1/boards",
+            "free": True,
+            "credentials_required": False,
+            "coverage": "Company career boards via 'greenhouse:<board_slug>'",
+        },
+        {
+            "id": "lever",
+            "name": "Lever Public Postings",
+            "url": "https://api.lever.co/v0/postings",
+            "free": True,
+            "credentials_required": False,
+            "coverage": "Company career boards via 'lever:<board_slug>'",
+        },
+        {
+            "id": "ashby",
+            "name": "Ashby Public Boards",
+            "url": "https://api.ashbyhq.com/posting-api/job-board",
+            "free": True,
+            "credentials_required": False,
+            "coverage": "Company career boards via 'ashby:<board_slug>'",
+        },
     ]
 
 
@@ -371,8 +607,9 @@ async def discover(
     sources that were unavailable.  The caller can display those reasons without
     pretending the search succeeded everywhere.
     """
-    selected = [s.strip().lower() for s in sources if s and s.strip()]
-    unknown = sorted(set(selected) - set(_FETCHERS))
+    selected = [s.strip() for s in sources if s and s.strip()]
+    parsed_selected = [(raw, *_split_source_token(raw)) for raw in selected]
+    unknown = sorted({raw for raw, base, _ in parsed_selected if base not in _FETCHERS})
     unavailable: list[dict[str, str]] = [
         {"source": source, "reason": "unsupported source"} for source in unknown
     ]
@@ -383,30 +620,40 @@ async def discover(
     owns_client = client is None
     http_client = client or httpx.AsyncClient(
         timeout=httpx.Timeout(30.0, connect=10.0),
-        follow_redirects=True,
+        follow_redirects=False,
     )
     try:
-        active_sources = [s for s in selected if s in _FETCHERS]
-        results = await asyncio.gather(
-            *(
-                _FETCHERS[s](
-                    http_client,
-                    keywords=keywords,
-                    location=location,
-                    limit=limit,
+        active_items = [(raw, base, slug) for raw, base, slug in parsed_selected if base in _FETCHERS]
+        coros = []
+        for _, base, slug in active_items:
+            if base in {"greenhouse", "lever", "ashby"}:
+                coros.append(
+                    _FETCHERS[base](
+                        http_client,
+                        keywords=keywords,
+                        location=location,
+                        limit=limit,
+                        board_slug=slug,
+                    )
                 )
-                for s in active_sources
-            ),
-            return_exceptions=True,
-        )
+            else:
+                coros.append(
+                    _FETCHERS[base](
+                        http_client,
+                        keywords=keywords,
+                        location=location,
+                        limit=limit,
+                    )
+                )
+        results = await asyncio.gather(*coros, return_exceptions=True)
         batches: list[list[SourceJob]] = []
-        for source, res in zip(active_sources, results):
+        for (raw, _, _), res in zip(active_items, results):
             if isinstance(res, SourceNotConfigured):
-                unavailable.append({"source": source, "reason": str(res)})
+                unavailable.append({"source": raw, "reason": str(res)})
             elif isinstance(res, Exception):
                 unavailable.append(
                     {
-                        "source": source,
+                        "source": raw,
                         "reason": f"source unavailable ({type(res).__name__})",
                     }
                 )

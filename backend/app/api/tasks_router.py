@@ -89,7 +89,12 @@ def run_task(payload: TaskRequest, db: Session = Depends(get_db)) -> Dict[str, A
             detail=f"Unsupported task_type. Allowed: {', '.join(ALLOWED_TASKS)}",
         )
 
-    user_ids = [row[0] for row in db.query(models.User.id).all()]
+    user_ids = [
+        row[0]
+        for row in db.query(models.User.id)
+        .filter(models.User.is_active == True, models.User.is_deleted != True)  # noqa: E712
+        .all()
+    ]
     affected = 0
     processed = 0
     if task == TASK_CLEANUP_EXPIRED:

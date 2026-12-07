@@ -220,3 +220,13 @@ class JobDiscoverOut(BaseModel):
     unavailable: list[dict[str, str]] = Field(default_factory=list)
     sources: dict[str, int] = Field(default_factory=dict)
     attribution: list[str] = Field(default_factory=list)
+
+
+class JobMatchBatchIn(BaseModel):
+    job_ids: list[int] = Field(min_length=1, max_length=50)
+    recompute: bool = False
+
+
+class JobMatchBatchOut(BaseModel):
+    matches: list[JobMatchRead]
+    missing_job_ids: list[int] = Field(default_factory=list)

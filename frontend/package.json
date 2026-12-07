@@ -7,7 +7,7 @@
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start",
-    "lint": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0 && tsc --noEmit",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -25,6 +25,9 @@
     "@types/react-dom": "^19",
     "@types/uuid": "^10.0.0",
     "autoprefixer": "^10",
+    "eslint": "^9.20.0",
+    "eslint-config-next": "^16.5.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
     "postcss": "^8",
     "tailwindcss": "^4",
     "typescript": "^5"

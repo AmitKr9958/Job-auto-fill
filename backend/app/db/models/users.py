@@ -23,6 +23,7 @@ class User(Base, SoftDeleteMixin):
     email_verified_at = Column(DateTime(timezone=True), nullable=True)
     login_at = Column(DateTime(timezone=True), nullable=True)
     login_count = Column(Integer, nullable=False, default=0)
+    token_version = Column(Integer, nullable=False, default=1, server_default="1")
 
     profiles = relationship("UserProfile", back_populates="user", cascade="all, delete-orphan")
     preferences = relationship("CandidatePreferences", back_populates="user", uselist=False, cascade="all, delete-orphan")
@@ -49,6 +50,7 @@ class User(Base, SoftDeleteMixin):
         from ...core.security import hash_password
 
         self.password_hash = hash_password(plain)
+        self.token_version = (getattr(self, "token_version", 1) or 1) + 1
 
     def activate(self) -> None:
         self.is_active = True

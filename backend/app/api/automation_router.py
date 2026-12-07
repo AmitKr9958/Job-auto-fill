@@ -22,7 +22,14 @@ router = APIRouter(prefix="", tags=["Automation"])
 
 @router.get("", response_model=List[schemas.AutomationTaskRead])
 def list_tasks(current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    return db.query(models.AutomationTask).filter(models.AutomationTask.user_id == current["user"].id).all()
+    return (
+        db.query(models.AutomationTask)
+        .filter(
+            models.AutomationTask.user_id == current["user"].id,
+            models.AutomationTask.is_deleted != True,  # noqa: E712
+        )
+        .all()
+    )
 
 
 @router.post("", response_model=schemas.AutomationTaskRead, status_code=status.HTTP_201_CREATED)
@@ -50,8 +57,12 @@ def add_log(t_id: int, level: str = "info", message: str = "", current: dict = D
 # Scheduled jobs (APScheduler-backed)
 # --------------------------------------------------------------------------- #
 @router.get("/scheduled-jobs", response_model=List[schemas.ScheduledJobRead])
-def list_scheduled_jobs(current: dict = Depends(dependency.get_current_user), db: Session = Depends(get_db)):
-    return scheduled_job_list(db, current["user"].id)
+def list_scheduled_jobs(
+    active_only: bool = True,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    return scheduled_job_list(db, current["user"].id, active_only=active_only)
 
 
 @router.post("/scheduled-jobs", response_model=schemas.ScheduledJobRead, status_code=status.HTTP_201_CREATED)

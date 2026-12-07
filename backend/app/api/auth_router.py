@@ -107,7 +107,13 @@ def register(request: Request, payload: schemas.UserCreate, db: Session = Depend
         except Exception:
             logger.warning("Failed to dispatch verification email for user_id=%s", user.id)
     # Never grant an active bearer session until email verification succeeds.
-    token = "" if verify_required else security.create_access_token(user.id)
+    token = (
+        ""
+        if verify_required
+        else security.create_access_token(
+            user.id, token_version=getattr(user, "token_version", 1) or 1
+        )
+    )
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -146,7 +152,9 @@ def login(
     user.login_count = (user.login_count or 0) + 1
     db.commit()
     db.refresh(user)
-    token = security.create_access_token(user.id)
+    token = security.create_access_token(
+        user.id, token_version=getattr(user, "token_version", 1) or 1
+    )
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -202,6 +210,7 @@ def change_password(
             detail="New password must differ from the current password",
         )
     user.password_hash = security.hash_password(payload.new_password)
+    user.token_version = (getattr(user, "token_version", 1) or 1) + 1
     dependency.revoke_jti(
         db,
         current.get("jti"),
@@ -211,7 +220,9 @@ def change_password(
     )
     db.commit()
     db.refresh(user)
-    new_token = security.create_access_token(user.id)
+    new_token = security.create_access_token(
+        user.id, token_version=getattr(user, "token_version", 1) or 1
+    )
     return {
         "access_token": new_token,
         "token_type": "bearer",
@@ -241,7 +252,11 @@ def forgot_password(
     rate_limit.record_failure(payload.email, ip, scope="forgot-password")
     user = services.user.get_by_email(db, payload.email)
     if user and user.is_active:
-        reset_tok = security.create_purpose_token(user.id, "password_reset")
+        reset_tok = security.create_purpose_token(
+            user.id,
+            "password_reset",
+            token_version=getattr(user, "token_version", 1) or 1,
+        )
         try:
             email_service.send_email(
                 to_address=user.email,
@@ -288,6 +303,13 @@ def reset_password(
     user = services.user.get(db, user_id=user_id)
     if not user or not user.is_active:
         raise HTTPException(status_code=400, detail="Account unavailable")
+    current_tv = int(getattr(user, "token_version", 1) or 1)
+    token_tv = int(decoded.tv if decoded.tv is not None else 1)
+    if token_tv != current_tv:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid, expired, or already-used reset token",
+        )
     if not dependency.revoke_jti(
         db,
         decoded.jti,
@@ -297,6 +319,7 @@ def reset_password(
     ):
         raise HTTPException(status_code=400, detail="Invalid, expired, or already-used reset token")
     user.password_hash = security.hash_password(payload.new_password)
+    user.token_version = (getattr(user, "token_version", 1) or 1) + 1
     db.commit()
     rate_limit.clear_failures(reset_rl_key, ip, scope="reset-password")
     return {"reset": True}
@@ -333,7 +356,9 @@ def request_email_verification(
             dec = security.decode_token(tok, expected_type="access")
             if dec and not dependency.is_jti_revoked(db, dec.jti):
                 try:
-                    user = services.user.get(db, user_id=int(dec.sub))
+                    cand_user = services.user.get(db, user_id=int(dec.sub))
+                    if cand_user and int(dec.tv if dec.tv is not None else 1) == int(getattr(cand_user, "token_version", 1) or 1):
+                        user = cand_user
                 except (TypeError, ValueError):
                     user = None
     if user and user.is_active and not user.is_email_verified:
@@ -367,6 +392,13 @@ def confirm_email_verification(
     user = services.user.get(db, user_id=user_id)
     if not user or not user.is_active:
         raise HTTPException(status_code=400, detail="Account unavailable")
+    current_tv = int(getattr(user, "token_version", 1) or 1)
+    token_tv = int(decoded.tv if decoded.tv is not None else 1)
+    if token_tv != current_tv:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid, expired, or already-used reset token",
+        )
     if not dependency.revoke_jti(
         db,
         decoded.jti,

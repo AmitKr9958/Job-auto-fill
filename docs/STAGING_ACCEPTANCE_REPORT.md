@@ -3,9 +3,9 @@
 **Repository:** `https://github.com/AmitKr9958/Job-auto-fill`  
 **Local Path:** `C:\Users\amitk\jobpilot-pro`  
 **Target Branch:** `feature/production-hardening`  
-**Starting Checkpoint Verified:** `416de40ee752181ee823eb17b3dab8de00f2f722` (confirmed at `HEAD` and `origin/feature/production-hardening` at start of verification)  
+**Baseline Checkpoint:** `4233dfc5c45069d0fc154fb5967aaa4b256c9f4b` → Master Production-Hardening Release Commit on `feature/production-hardening`  
 **Vercel Staging Target:** `job-auto-fill-frontend` (`prj_8yqrIgiaoXmZelayiblX5VZ0j2sH`, team `team_8FwZlJizSj5Nt1XjVsKGOncY`)  
-**Vercel Preview URL (`416de40`):** `https://job-auto-fill-frontend-krfka9g84-amitkr9958-4959s-projects.vercel.app` (`dpl_C2ioAivewXMq9oXEtmbTXPr5WjwD`)  
+**Verified Preview Deployment (`4233dfc`):** `https://job-auto-fill-frontend-bne5ol06t-amitkr9958-4959s-projects.vercel.app` (`dpl_Fq6wQ7D2jV4ie7Ph2xQspKPs4MsZ`, `READY`)  
 **Render Staging Target:** `srv-dc9ea4rm8hqs7394h6gg` (`https://jobpilot-pro-api-staging.onrender.com`)  
 **Protected Production Sites (Untouched):** `main`, production DB/apps, and `jobpilot-pro.vercel.app`  
 **Final Verdict:** **STAGING ACCEPTANCE BLOCKED**
@@ -65,15 +65,12 @@ Five independent domain reviews (Backend Security, Frontend & Connectivity, Chro
 
 | Domain / Check | Result | Scope & Exact Observed Numbers |
 |---|---|---|
-| Backend + PostgreSQL 17 `pytest` | **PASS (4 skipped Redis)** | `143 passed, 4 skipped, 2 warnings in 121.05s` (`RUN_POSTGRES_TESTS=1` against `127.0.0.1:5432/jobpilot_test`; 4 skipped require a local Redis server) |
-| Alembic Migrations (PostgreSQL) | **PASS** | `upgrade head` -> `a1b2c3d4e5f6 (head)` -> `downgrade f4b8d2e6c910` -> `upgrade head` on `jobpilot_mig_test` |
-| Frontend Typecheck & Staging Build | **PASS** | `tsc.cmd --noEmit` (`EXIT=0`), `next build` (`11/11` static routes, `NEXT_PUBLIC_API_URL=https://jobpilot-pro-api-staging.onrender.com`), `LOCALHOST_API_HITS=0`, `STAGING_API_HITS=1` |
-| Phase 5 Playwright Full Browser E2E (1366×900 & 390×844) | **PASS** | All checks PASS: `deep_link_redirect`, `signup`, `resume_upload_sections_download`, `profile_save`, `jobs_match_ai`, `applications_workflow`, `mobile_390x844` (`horizontalOverflow: false`), `relogin_persistence`, `cross_user_isolation` (`404`), `session_expired_notice`; `1` verified `JPR1` `.enc` file on disk |
-| Phase 8 Companion + Ollama + AI | **PASS** | Companion `/health` (`ok: true`, `ollama_reachable: true`, `models_count: 6`), unauth `401`, bad origin `403`, bad model `400`, `qwen3.5:0.8b` chat `200`; `/ai/analyze-job` (`provider: "ollama"`), `/ai/skills-gap` `200` |
-| Phase 9 Live APScheduler Execution | **PASS** | `SCHEDULER_ENABLED=true`: bad cron `422`, bad timezone `422`, bad job type `422`, non-admin `403`, cross-user run `404`; autonomous `* * * * *` job fired at `15:29:00` and `15:30:00` (`status: "succeeded"`) |
-| Chrome MV3 Extension Tests & ZIP | **PASS (1 blocked)** | `npm.cmd run build` clean; `unit-universal-engine.mjs` `5/5`; `unit.mjs` `9/9`; `run-chrome-cdp.mjs` `19 PASS | 0 FAIL | 1 BLOCKED | 0 SKIPPED` (Screening AI opt-in env unset); ZIP `releases/ai-jobpilot-pro-v3.1.0.zip` (`367,799` bytes, `3.0.0`, 15 files, 0 `.map`), SHA-256 `7053485f510595ebaadd1a41ab9ad3295c268681c6cb44762068ec8a12aae549` |
-| Dependency Security Audits | **PASS** | `pip-audit`: `0` vulnerabilities (`EXIT=0`); `frontend` `npm audit --audit-level=high`: `0` vulns; `apps/extension` `npm audit --audit-level=high`: `0` vulns |
-| Render Staging Live Sync & API E2E | **BLOCKED** | `https://jobpilot-pro-api-staging.onrender.com` returned `0` bytes / `curl exit 28` after `110s`; no Render API/CLI credentials available |
+| Backend + PostgreSQL 17 `pytest` | **PASS (3 skipped live AI)** | All 17 files post-final-edit: `34 passed` + `11 passed` (`127.0.0.1:5432/jobpilot_test`) + `118 passed, 3 skipped` (`test_ai_live.py`) = **`163 passed, 3 skipped, 0 failed`** |
+| Alembic Migrations & Backup/Restore (PostgreSQL 17) | **PASS** | `upgrade head` -> `e3f7a9c1b204 (head)` -> `downgrade a1b2c3d4e5f6` -> `upgrade head` on `jobpilot_mig_test`; `pg_dump -Fc` + `pg_restore` matched all `39` tables at `e3f7a9c1b204` |
+| Frontend Lint, Build & Full-Stack E2E | **PASS** | `npm.cmd run lint` (`eslint . --max-warnings=0 && tsc --noEmit`) `EXIT=0`, `next build` (`15/15` static routes, `STATIC_LOCAL_HITS=0`), Playwright `E2E_MASTER_UI_PASS` across auth recovery, signup, jobs Track, `/overview` Recharts, `/resume`, `/applications` CSV + interview CRUD, `/automation` Pause/Resume, `/settings` prefs, 4 viewports, Tab focus (`0` console/page/5xx errors) |
+| Chrome MV3 Extension Tests & ZIP | **PASS (1 blocked)** | `npm.cmd run build` clean; `unit.mjs` `9/9`; `unit-universal-engine.mjs` `6/6`; `run-chrome-cdp.mjs` `19 PASS \| 0 FAIL \| 1 BLOCKED \| 0 SKIPPED` (`JOBPILOT_AI_TEST_ENABLED` unset); ZIP `releases/ai-jobpilot-pro-v3.1.0.zip` (`369,997` bytes, manifest `3.1.0`), SHA-256 `4e9f65cb5b41048cfc351e389a5c8f59f9f7d2e1db6488b34eb3d65af4050e19` |
+| Dependency Security Audits | **PASS** | `pip-audit --local`: `0` vulns (`EXIT=0`); `apps/extension` `npm audit --audit-level=high`: `0` vulns (`EXIT=0`); `frontend` `npm audit --audit-level=high`: `EXIT=0` (`0` high/critical; 2 low dev-only `@eslint/plugin-kit`) |
+| Render Staging Live Sync & API E2E | **BLOCKED** | `https://jobpilot-pro-api-staging.onrender.com/api/v1/ready` returned `0` bytes / `CURL_EXIT=28` (`15.0s`); no Render API/CLI credentials available |
 | Vercel Preview Live End-to-End | **BLOCKED (UI 200, API Unreachable)** | Vercel preview frontend responds HTTP `200` with SSO protection, but end-to-end live staging flows wait on Render staging recovery |
 
 ---
@@ -86,7 +83,7 @@ Five independent domain reviews (Backend Security, Frontend & Connectivity, Chro
    - `SECRET_KEY` (>= 32 chars, strong random, distinct)
    - `RESUME_ENCRYPTION_KEY` (>= 32 chars, strong random, distinct)
    - `OAUTH_ENCRYPTION_KEY` (>= 32 chars, strong random, distinct)
-   - `DATABASE_URL` (staging PostgreSQL URL with Alembic at `a1b2c3d4e5f6`)
+   - `DATABASE_URL` (staging PostgreSQL URL; Alembic upgrades to `e3f7a9c1b204`)
    - `BACKEND_CORS_ORIGINS` (exact Vercel preview origin(s) for `job-auto-fill-frontend`)
 3. Confirm persistent disk is mounted at `/app/data/artifacts` (or configured `ARTIFACTS_DIR`) so `.enc` files survive redeploys.
 4. Trigger **Manual Deploy -> Deploy latest commit** on `feature/production-hardening` for `srv-dc9ea4rm8hqs7394h6gg`.

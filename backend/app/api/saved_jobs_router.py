@@ -28,7 +28,15 @@ def list_saved_jobs(
     current: dict = Depends(dependency.get_current_user),
     db: Session = Depends(get_db),
 ):
-    base_q = db.query(models.SavedJob).filter(models.SavedJob.user_id == current["user"].id)
+    base_q = (
+        db.query(models.SavedJob)
+        .join(models.Job, models.Job.id == models.SavedJob.job_id)
+        .filter(
+            models.SavedJob.user_id == current["user"].id,
+            models.SavedJob.is_deleted != True,  # noqa: E712
+            models.Job.is_deleted != True,  # noqa: E712
+        )
+    )
     total = base_q.count()
     items = (
         base_q.options(joinedload(models.SavedJob.job).joinedload(models.Job.company))
@@ -64,6 +72,14 @@ def save_job(
         .first()
     )
     if existing is not None:
+        if getattr(existing, "is_deleted", False):
+            existing.is_deleted = False
+            existing.deleted_at = None
+            existing.notes = payload.notes if payload.notes is not None else existing.notes
+            existing.saved_at = date.today()
+            db.commit()
+            db.refresh(existing)
+            return existing
         raise HTTPException(status_code=409, detail="Job is already saved")
 
     saved = models.SavedJob(
@@ -93,11 +109,12 @@ def unsave_job(
         .filter(
             models.SavedJob.user_id == current["user"].id,
             models.SavedJob.job_id == job_id,
+            models.SavedJob.is_deleted != True,  # noqa: E712
         )
         .first()
     )
     if saved is None:
         raise HTTPException(status_code=404, detail="Saved job not found")
-    db.delete(saved)
+    saved.soft_delete()
     db.commit()
     return None

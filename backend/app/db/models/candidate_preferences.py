@@ -45,6 +45,7 @@ class CandidatePreferences(Base, SoftDeleteMixin):
     pause_on_auth = Column(Boolean, nullable=False, default=True)
     approval_required = Column(Boolean, nullable=False, default=True)
     target_designations = Column(String(2048), nullable=False, default="")
+    matching_weights_json = Column(Text, nullable=True)
 
     user = relationship("User", back_populates="preferences")
 

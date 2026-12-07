@@ -2,7 +2,7 @@
  * Step Detector — identify multi-step form sections and navigation.
  */
 
-import { UniversalField, UniversalMapping } from "./form-engine";
+import { UniversalField, scanFields } from "./form-engine";
 
 export interface FormStep {
   id: string;
@@ -26,34 +26,13 @@ export interface StepDetectionResult {
   totalSteps: number;
 }
 
-/** Common next/continue/submit button selectors */
-const NEXT_SELECTORS = [
-  "button[type='submit']",
-  "button[type='button']:not([disabled])",
-  "input[type='submit']",
-  "input[type='button']:not([disabled])",
-  "a.btn-primary",
-  "a.btn-next",
-  "[data-testid*='next']",
-  "[data-testid*='continue']",
-  "[data-automation-id*='next']",
-  "[data-automation-id*='continue']",
-  "button:contains('Next')",
-  "button:contains('Continue')",
-  "button:contains('Submit')",
-  "button:contains('Save')",
-  ".btn-primary:not([disabled])",
-  ".next-button:not([disabled])",
-];
+/** Standard DOM selectors for button/link candidates (no invalid CSS pseudo-selectors) */
+const CANDIDATE_CONTROL_SELECTOR =
+  "button:not([disabled]), input[type='button']:not([disabled]), input[type='submit']:not([disabled]), a[role='button'], a.btn-primary, a.btn-next, [data-testid*='next'], [data-testid*='continue'], [data-testid*='back'], [data-testid*='previous'], [data-automation-id*='next'], [data-automation-id*='continue'], [data-automation-id*='back'], .next-button:not([disabled])";
 
-const PREV_SELECTORS = [
-  "button:contains('Back')",
-  "button:contains('Previous')",
-  "[data-testid*='back']",
-  "[data-testid*='previous']",
-  "[data-automation-id*='back']",
-  ".btn-secondary:contains('Back')",
-];
+const SUBMIT_KEYWORD_RE = /\b(submit|send\s+application|complete\s+application|apply\s+now)\b/i;
+const NEXT_KEYWORD_RE = /\b(next|continue|save\s*(&|and)?\s*continue|proceed)\b/i;
+const PREV_KEYWORD_RE = /\b(back|previous|prev)\b/i;
 
 const STEP_INDICATOR_SELECTORS = [
   "[data-testid*='step']",
@@ -78,6 +57,7 @@ const SECTION_CONTAINERS = [
   ".form-step",
   ".wizard-step",
   ".step-content",
+  ".step",
 ];
 
 /** Detect if form is multi-step and identify steps */
@@ -87,23 +67,24 @@ export function detectFormSteps(root: ParentNode = document): StepDetectionResul
     return { steps: [], currentStepIndex: 0, isMultiStep: false, totalSteps: 0 };
   }
 
+  const navButtons = findNavigationButtons(root);
+  const submitSelectors = findSubmitButtons(root);
+
   // Try to find step containers
   const sections = findStepContainers(root);
-
   if (sections.length > 1) {
-    return buildStepsFromSections(sections, fields);
+    return buildStepsFromSections(sections, fields, navButtons, submitSelectors);
   }
 
   // Try progress indicator
   const progress = findProgressIndicator(root) as HTMLElement;
   if (progress) {
-    return buildStepsFromProgress(progress as HTMLElement, fields);
+    return buildStepsFromProgress(progress as HTMLElement, fields, navButtons, submitSelectors);
   }
 
   // Try navigation buttons to infer steps
-  const navButtons = findNavigationButtons(root);
   if (navButtons.next.length > 0 || navButtons.prev.length > 0) {
-    return inferStepsFromNavigation(navButtons, fields);
+    return inferStepsFromNavigation(navButtons, fields, submitSelectors);
   }
 
   // Single step fallback
@@ -118,7 +99,7 @@ export function detectFormSteps(root: ParentNode = document): StepDetectionResul
         optionalFields: fields.filter((f) => !f.required),
         nextSelectors: navButtons.next,
         prevSelectors: navButtons.prev,
-        submitSelectors: findSubmitButtons(root),
+        submitSelectors,
         isComplete: fields.every((f) => !f.required || hasValue(f)),
         completionPercent: calculateCompletion(fields),
       },
@@ -130,36 +111,7 @@ export function detectFormSteps(root: ParentNode = document): StepDetectionResul
 }
 
 function findStepFields(root: ParentNode): UniversalField[] {
-  // Reuse form-engine logic but simplified
-  const selector = "input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea";
-  const elements = Array.from(root.querySelectorAll(selector)) as Array<HTMLElement>;
-  return elements.map((el, index) => {
-    const tag = el.tagName.toLowerCase();
-    const type = (el.getAttribute("type") || "text").toLowerCase();
-    return {
-      id: `field-${index}`,
-      tag,
-      type,
-      name: el.getAttribute("name") || "",
-      domId: el.id,
-      label: getLabel(el as HTMLInputElement),
-      ariaLabel: el.getAttribute("aria-label") || "",
-      placeholder: el.getAttribute("placeholder") || "",
-      autocomplete: el.getAttribute("autocomplete") || "",
-      nearbyText: getNearbyText(el),
-      formContext: getFormContext(el),
-      options: tag === "select" ? Array.from((el as HTMLSelectElement).options).map((o) => o.value) : [],
-      required: (el as HTMLInputElement).hasAttribute("required"),
-      semantic: "other",
-      category: "other",
-      confidence: 0,
-      source: "auto",
-      needsApproval: false,
-      sensitive: false,
-      framePath: "main",
-      currentValue: ((el as HTMLInputElement).value ?? "").trim(),
-    };
-  });
+  return scanFields(root);
 }
 
 function getLabel(el: HTMLInputElement): string {
@@ -184,16 +136,23 @@ function getFormContext(el: Element): string {
   return [form.getAttribute("name"), form.getAttribute("id"), form.getAttribute("aria-label")].filter(Boolean).join(" ");
 }
 
+function isElementVisible(el: HTMLElement): boolean {
+  if (el.hidden) return false;
+  if (typeof getComputedStyle === "function") {
+    try {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+    } catch { /* ignore detached nodes */ }
+  }
+  return el.offsetWidth > 0 || el.offsetHeight > 0;
+}
+
 function findStepContainers(root: ParentNode): HTMLElement[] {
   for (const selector of SECTION_CONTAINERS) {
     const sections = Array.from(root.querySelectorAll(selector)) as HTMLElement[];
-    if (sections.length > 1) {
-      // Filter visible sections with form fields
-      return sections.filter((s) => {
-        const fields = s.querySelectorAll("input, select, textarea").length;
-        const visible = s.offsetWidth > 0 && s.offsetHeight > 0;
-        return fields > 0 && visible;
-      });
+    const populated = sections.filter((s) => s.querySelectorAll("input, select, textarea, [role='combobox']").length > 0);
+    if (populated.length > 1) {
+      return populated;
     }
   }
   return [];
@@ -207,35 +166,42 @@ function findProgressIndicator(root: ParentNode): HTMLElement | null {
   return null;
 }
 
+function controlText(el: HTMLElement): string {
+  return [
+    el.textContent || "",
+    el.getAttribute("value") || "",
+    el.getAttribute("aria-label") || "",
+    el.getAttribute("data-testid") || "",
+    el.getAttribute("data-automation-id") || "",
+  ]
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function findNavigationButtons(root: ParentNode): { next: string[]; prev: string[] } {
   const next: string[] = [];
   const prev: string[] = [];
+  const seen = new Set<HTMLElement>();
 
-  // Find next buttons
-  for (const selector of NEXT_SELECTORS) {
-    try {
-      const buttons = root.querySelectorAll(selector) as NodeListOf<HTMLButtonElement>;
-      for (const btn of buttons) {
-        if (btn.offsetWidth > 0 && !btn.disabled) {
-          const sel = getUniqueSelector(btn);
-          if (sel) next.push(sel);
-        }
+  try {
+    const controls = Array.from(root.querySelectorAll(CANDIDATE_CONTROL_SELECTOR)) as HTMLElement[];
+    for (const el of controls) {
+      if (seen.has(el)) continue;
+      seen.add(el);
+      const hidden = (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true" || !isElementVisible(el);
+      if (hidden) continue;
+      const text = controlText(el);
+      if (!text || SUBMIT_KEYWORD_RE.test(text)) continue;
+      const sel = getUniqueSelector(el);
+      if (!sel) continue;
+      if (PREV_KEYWORD_RE.test(text)) {
+        if (!prev.includes(sel)) prev.push(sel);
+      } else if (NEXT_KEYWORD_RE.test(text) || el.getAttribute("data-automation-id")?.toLowerCase().includes("next")) {
+        if (!next.includes(sel)) next.push(sel);
       }
-    } catch { /* invalid selector */ }
-  }
-
-  // Find prev buttons
-  for (const selector of PREV_SELECTORS) {
-    try {
-      const buttons = root.querySelectorAll(selector) as NodeListOf<HTMLButtonElement>;
-      for (const btn of buttons) {
-        if (btn.offsetWidth > 0 && !btn.disabled) {
-          const sel = getUniqueSelector(btn);
-          if (sel) prev.push(sel);
-        }
-      }
-    } catch { /* invalid selector */ }
-  }
+    }
+  } catch { /* ignore transient DOM errors */ }
 
   return { next, prev };
 }
@@ -272,11 +238,18 @@ function getUniqueSelector(el: HTMLElement): string {
   return el.tagName.toLowerCase();
 }
 
-function buildStepsFromSections(sections: Element[], fields: UniversalField[]): StepDetectionResult {
+function buildStepsFromSections(
+  sections: Element[],
+  fields: UniversalField[],
+  navButtons: { next: string[]; prev: string[] },
+  submitSelectors: string[],
+): StepDetectionResult {
   const steps: FormStep[] = [];
+  let visibleIdx = 0;
 
   for (let i = 0; i < sections.length; i++) {
-    const section = sections[i];
+    const section = sections[i] as HTMLElement;
+    if (isElementVisible(section)) visibleIdx = i;
     const sectionFields = fields.filter((f) => {
       const el = document.querySelector(`[data-jobpilot-universal-id="${CSS.escape(f.id)}"]`);
       return el && section.contains(el);
@@ -292,9 +265,9 @@ function buildStepsFromSections(sections: Element[], fields: UniversalField[]): 
       fields: sectionFields,
       requiredFields: required,
       optionalFields: optional,
-      nextSelectors: [],
-      prevSelectors: [],
-      submitSelectors: [],
+      nextSelectors: i < sections.length - 1 ? navButtons.next : [],
+      prevSelectors: i > 0 ? navButtons.prev : [],
+      submitSelectors: i === sections.length - 1 ? submitSelectors : [],
       isComplete: required.every((f) => hasValue(f)),
       completionPercent: calculateCompletion(sectionFields),
     });
@@ -302,21 +275,31 @@ function buildStepsFromSections(sections: Element[], fields: UniversalField[]): 
 
   return {
     steps,
-    currentStepIndex: findCurrentStep(steps),
+    currentStepIndex: visibleIdx || findCurrentStep(steps),
     isMultiStep: true,
     totalSteps: steps.length,
   };
 }
 
-function buildStepsFromProgress(progress: Element, fields: UniversalField[]): StepDetectionResult {
+function buildStepsFromProgress(
+  progress: Element,
+  fields: UniversalField[],
+  navButtons: { next: string[]; prev: string[] },
+  submitSelectors: string[],
+): StepDetectionResult {
   // Try to extract step count from progress indicator
   const stepElements = progress.querySelectorAll("[data-step], li, .step, [role='listitem']");
   const stepCount = Math.max(stepElements.length, 1);
 
   const steps: FormStep[] = [];
   const fieldsPerStep = Math.ceil(fields.length / stepCount);
+  let activeIdx = -1;
 
   for (let i = 0; i < stepCount; i++) {
+    const stepEl = stepElements[i] as HTMLElement | undefined;
+    if (stepEl && (stepEl.getAttribute("aria-current") === "step" || /\bactive\b/i.test(stepEl.className || ""))) {
+      activeIdx = i;
+    }
     const stepFields = fields.slice(i * fieldsPerStep, (i + 1) * fieldsPerStep);
     steps.push({
       id: `step-${i + 1}`,
@@ -325,9 +308,9 @@ function buildStepsFromProgress(progress: Element, fields: UniversalField[]): St
       fields: stepFields,
       requiredFields: stepFields.filter((f) => f.required),
       optionalFields: stepFields.filter((f) => !f.required),
-      nextSelectors: [],
-      prevSelectors: [],
-      submitSelectors: [],
+      nextSelectors: i < stepCount - 1 ? navButtons.next : [],
+      prevSelectors: i > 0 ? navButtons.prev : [],
+      submitSelectors: i === stepCount - 1 ? submitSelectors : [],
       isComplete: stepFields.every((f) => !f.required || hasValue(f)),
       completionPercent: calculateCompletion(stepFields),
     });
@@ -335,20 +318,23 @@ function buildStepsFromProgress(progress: Element, fields: UniversalField[]): St
 
   return {
     steps,
-    currentStepIndex: findCurrentStep(steps),
-    isMultiStep: true,
+    currentStepIndex: activeIdx >= 0 ? activeIdx : findCurrentStep(steps),
+    isMultiStep: stepCount > 1,
     progressIndicator: getUniqueSelector(progress as unknown as HTMLElement),
     totalSteps: steps.length,
   };
 }
 
-function inferStepsFromNavigation(nav: { next: string[]; prev: string[] }, fields: UniversalField[]): StepDetectionResult {
-  // If we have next buttons but no clear sections, assume 2+ steps
+function inferStepsFromNavigation(
+  nav: { next: string[]; prev: string[] },
+  fields: UniversalField[],
+  submitSelectors: string[] = [],
+): StepDetectionResult {
+  // If we have next buttons but no clear sections, infer step position from Back button visibility
   const hasNext = nav.next.length > 0;
   const hasPrev = nav.prev.length > 0;
 
-  if (hasNext && fields.length > 5) {
-    // Split fields roughly in half for 2-step inference
+  if (hasNext || hasPrev) {
     const mid = Math.ceil(fields.length / 2);
     return {
       steps: [
@@ -362,7 +348,7 @@ function inferStepsFromNavigation(nav: { next: string[]; prev: string[] }, field
           nextSelectors: nav.next,
           prevSelectors: [],
           submitSelectors: [],
-          isComplete: fields.slice(0, mid).every((f) => !f.required || hasValue(f)),
+          isComplete: hasPrev || fields.slice(0, mid).every((f) => !f.required || hasValue(f)),
           completionPercent: calculateCompletion(fields.slice(0, mid)),
         },
         {
@@ -374,12 +360,12 @@ function inferStepsFromNavigation(nav: { next: string[]; prev: string[] }, field
           optionalFields: fields.slice(mid).filter((f) => !f.required),
           nextSelectors: nav.next,
           prevSelectors: nav.prev,
-          submitSelectors: [],
+          submitSelectors,
           isComplete: fields.slice(mid).every((f) => !f.required || hasValue(f)),
           completionPercent: calculateCompletion(fields.slice(mid)),
         },
       ],
-      currentStepIndex: 0,
+      currentStepIndex: hasPrev ? 1 : 0,
       isMultiStep: true,
       totalSteps: 2,
     };
@@ -396,7 +382,7 @@ function inferStepsFromNavigation(nav: { next: string[]; prev: string[] }, field
         optionalFields: fields.filter((f) => !f.required),
         nextSelectors: nav.next,
         prevSelectors: nav.prev,
-        submitSelectors: [],
+        submitSelectors,
         isComplete: fields.every((f) => !f.required || hasValue(f)),
         completionPercent: calculateCompletion(fields),
       },
@@ -429,14 +415,21 @@ function findCurrentStep(steps: FormStep[]): number {
 }
 
 function hasValue(field: UniversalField): boolean {
-  // This would need actual DOM value check; simplified
-  return false; // Conservative: assume incomplete
+  if (field.currentValue && field.currentValue.trim().length > 0) return true;
+  if (typeof document !== "undefined" && field.domId) {
+    const el = document.getElementById(field.domId) as HTMLInputElement | null;
+    if (el) {
+      if (el.type === "checkbox" || el.type === "radio") return el.checked;
+      return String(el.value || "").trim().length > 0;
+    }
+  }
+  return false;
 }
 
 function calculateCompletion(fields: UniversalField[]): number {
   if (fields.length === 0) return 100;
-  // Would need actual DOM check; placeholder
-  return 0;
+  const filled = fields.filter((f) => hasValue(f)).length;
+  return Math.round((filled / fields.length) * 100);
 }
 
 /** Get next actionable step for autofill */

@@ -9,9 +9,11 @@
 import { detectJobPosting, extractJobMetadata } from "../lib/job-detection";
 import { sendMessageToBackground } from "../lib/messaging";
 import { detectFormFields, applyFieldMappings } from "../lib/form-fields";
-import { scanFields, applyUniversalMappings, inaccessibleFrames } from "../lib/form-engine";
+import { scanFields, applyUniversalMappings, inaccessibleFrames, allRoots } from "../lib/form-engine";
 import { detectPageContext, watchSPA } from "../lib/page-detector";
 import { matchedAdapters } from "../lib/ats-adapters";
+import { detectFormSteps, getNextAutofillAction } from "../lib/step-detector";
+import { parseResume } from "../lib/resume-parser";
 
 // Register content script entry point with Chrome
 console.log("[JobPilot Pro] Content script loaded");
@@ -163,6 +165,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           adapter: primaryAdapter,
           adapters,
           inaccessibleFrames: inaccessibleFrames(document),
+          stepInfo: detectFormSteps(document),
           fieldCount: fields.length,
           needsReview: fields.filter((f) => f.needsApproval).length,
           highConfidence: fields.filter((f) => f.confidence >= 0.8).length,
@@ -214,6 +217,82 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         profile: result.profile || null,
       });
     });
+    return true;
+  }
+
+  if (message.type === "STEP_DETECT_INTERNAL") {
+    try {
+      scanFields(document);
+      const stepResult = detectFormSteps(document);
+      sendResponse({ type: "STEP_DETECT_RESULT", success: true, data: stepResult });
+    } catch (error: any) {
+      sendResponse({ type: "ERROR", error: error.message, success: false });
+    }
+    return true;
+  }
+
+  if (message.type === "STEP_ADVANCE_INTERNAL") {
+    try {
+      const stepResult = detectFormSteps(document);
+      const nextAction = getNextAutofillAction(stepResult);
+      const nextSel = nextAction.step?.nextSelectors?.[0];
+      if (!nextSel || nextAction.action !== "next") {
+        sendResponse({
+          type: "STEP_ADVANCE_RESULT",
+          success: false,
+          reason: nextAction.action === "submit"
+            ? "Final submit requires deliberate human review and click."
+            : nextAction.action === "fill" && nextAction.missingRequired.length > 0
+              ? `${nextAction.missingRequired.length} required field(s) remain unfilled on this step.`
+              : "No safe Next/Continue button detected.",
+        });
+        return true;
+      }
+      let btn: HTMLElement | null = null;
+      for (const { node } of allRoots(document)) {
+        const candidate = node.querySelector(nextSel) as HTMLElement | null;
+        if (candidate) {
+          btn = candidate;
+          break;
+        }
+      }
+      if (!btn) {
+        sendResponse({ type: "STEP_ADVANCE_RESULT", success: false, reason: "Next button no longer in DOM." });
+        return true;
+      }
+      const btnSignal = [
+        btn.textContent || "",
+        btn.getAttribute("value") || "",
+        btn.getAttribute("aria-label") || "",
+        btn.getAttribute("data-testid") || "",
+        btn.getAttribute("data-automation-id") || "",
+      ].join(" ");
+      if (/\b(submit|apply\s+now|send\s+application|complete\s+application)\b/i.test(btnSignal)) {
+        sendResponse({
+          type: "STEP_ADVANCE_RESULT",
+          success: false,
+          reason: "Blocked clicking submit button automatically.",
+        });
+        return true;
+      }
+      btn.click();
+      sendResponse({ type: "STEP_ADVANCE_RESULT", success: true, selector: nextSel });
+    } catch (error: any) {
+      sendResponse({ type: "ERROR", error: error.message, success: false });
+    }
+    return true;
+  }
+
+  if (message.type === "RESUME_PARSE_INTERNAL") {
+    try {
+      const rawText = typeof message.fileData === "string"
+        ? message.fileData
+        : String(message.fileData?.text || "");
+      const parsed = parseResume(rawText);
+      sendResponse({ type: "RESUME_PARSED", success: true, data: parsed });
+    } catch (error: any) {
+      sendResponse({ type: "ERROR", error: error.message, success: false });
+    }
     return true;
   }
 

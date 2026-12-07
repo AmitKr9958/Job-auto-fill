@@ -96,17 +96,17 @@ def revoke_jti(
     if existing is not None:
         return False
     try:
-        db.add(
-            models.RevokedToken(
-                jti=jti,
-                user_id=user_id,
-                token_type=token_type,
-                expires_at=exp_utc,
+        with db.begin_nested():
+            db.add(
+                models.RevokedToken(
+                    jti=jti,
+                    user_id=user_id,
+                    token_type=token_type,
+                    expires_at=exp_utc,
+                )
             )
-        )
-        db.flush()
+            db.flush()
     except IntegrityError:
-        db.rollback()
         return False
     rclient = _redis_blocklist_client()
     if rclient is not None:
@@ -159,6 +159,14 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User inactive or missing",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    current_tv = int(getattr(user, "token_version", 1) or 1)
+    token_tv = int(payload.tv if payload.tv is not None else 1)
+    if token_tv != current_tv:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has been invalidated; please sign in again",
             headers={"WWW-Authenticate": "Bearer"},
         )
     if not user.is_email_verified:

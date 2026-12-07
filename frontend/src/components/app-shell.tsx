@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BriefcaseBusiness,
+  Clock,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -20,6 +21,7 @@ const navigation = [
   { href: "/jobs", label: "Find jobs", icon: Search },
   { href: "/resume", label: "Resume studio", icon: FileText },
   { href: "/applications", label: "Applications", icon: BriefcaseBusiness },
+  { href: "/automation", label: "Automation", icon: Clock },
   { href: "/settings", label: "AI & settings", icon: Settings2 },
 ];
 
@@ -100,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
             aria-label="Sign out"
           >
-            <LogOut className="h-4 w-4" />
+            <LogOut className="h-4 w-4" aria-hidden="true" />
           </button>
         </header>
 
@@ -109,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
 
         <nav
-          className="sticky bottom-0 z-20 grid grid-cols-5 border-t border-slate-200 bg-white lg:hidden"
+          className="sticky bottom-0 z-20 grid grid-cols-6 border-t border-slate-200 bg-white lg:hidden"
           aria-label="Mobile navigation"
         >
           {navigation.map((item) => {
@@ -125,7 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
-                {item.label.split(" ")[0]}
+                {item.label === "Find jobs" ? "Jobs" : item.label === "AI & settings" ? "Settings" : item.label.split(" ")[0]}
               </Link>
             );
           })}

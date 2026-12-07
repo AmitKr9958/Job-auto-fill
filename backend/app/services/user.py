@@ -113,17 +113,36 @@ def profile_upsert(db: Session, user_id: int, obj_in: schemas.UserProfileCreate)
 def preferences_get_by_user(db: Session, user_id: int) -> Optional[models.CandidatePreferences]:
     return (
         db.query(models.CandidatePreferences)
-        .filter(models.CandidatePreferences.user_id == user_id)
+        .filter(
+            models.CandidatePreferences.user_id == user_id,
+            models.CandidatePreferences.is_deleted != True,  # noqa: E712
+        )
         .first()
     )
 
 
 def preferences_upsert(db: Session, user_id: int, obj_in: schemas.PreferencesUpdate) -> Tuple[models.CandidatePreferences, bool]:
+    from sqlalchemy.exc import IntegrityError
+
     pref = preferences_get_by_user(db, user_id)
+    created = False
     if pref is None:
         pref = models.CandidatePreferences(user_id=user_id)
-        db.add(pref)
-        created = True
-    for field, value in obj_in.model_dump(exclude_none=True).items():
-        setattr(pref, field, value)
+        try:
+            with db.begin_nested():
+                db.add(pref)
+                db.flush()
+            created = True
+        except IntegrityError:
+            pref = preferences_get_by_user(db, user_id)
+            if pref is None:
+                raise
+    updates = obj_in.model_dump(exclude_unset=True)
+    for field, value in updates.items():
+        if value is not None or field in {"min_salary", "max_salary", "min_experience", "max_experience", "matching_weights_json", "seniority"}:
+            setattr(pref, field, value)
+    if pref.min_salary is not None and pref.max_salary is not None and pref.min_salary > pref.max_salary:
+        raise ValueError("min_salary cannot exceed max_salary")
+    if pref.min_experience is not None and pref.max_experience is not None and pref.min_experience > pref.max_experience:
+        raise ValueError("min_experience cannot exceed max_experience")
     return pref, created

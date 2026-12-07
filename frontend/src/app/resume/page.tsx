@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Download,
   FileText,
@@ -136,7 +136,9 @@ function ResumeContent() {
   const [edu, setEdu] = useState({ school: "", degree: "", field_of_study: "", end_date: "" });
   const [cert, setCert] = useState({ name: "", issuer: "", issue_date: "" });
   const [optimizeOpen, setOptimizeOpen] = useState(false);
+  const [optimizeJobId, setOptimizeJobId] = useState<number | null>(null);
   const [optimizeJob, setOptimizeJob] = useState({ title: "", description: "" });
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [optimizing, setOptimizing] = useState(false);
   const [optimizeResult, setOptimizeResult] = useState<OptimizeResult | null>(null);
   const [sectionsPreview, setSectionsPreview] = useState<{ extraction_method?: string; sections?: Record<string, unknown> } | null>(null);
@@ -182,7 +184,28 @@ function ResumeContent() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => {
+      void load();
+      if (typeof window !== "undefined") {
+        const qJobId = new URLSearchParams(window.location.search).get("jobId");
+        if (qJobId && /^\d+$/.test(qJobId)) {
+          const parsedId = Number(qJobId);
+          setOptimizeJobId(parsedId);
+          api<{ title: string; job_description?: string | null }>(`/api/v1/jobs/${qJobId}`)
+            .then((job) => {
+              setOptimizeJob({
+                title: job.title || "",
+                description: (job.job_description || "").slice(0, 8000),
+              });
+              setOptimizeOpen(true);
+            })
+            .catch((err) => {
+              setError(err instanceof ApiError ? err.detail : "Could not load selected job details for tailoring.");
+            });
+        }
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   async function uploadResume(event: React.FormEvent) {
@@ -207,6 +230,7 @@ function ResumeContent() {
         `Parsed “${uploaded.title}”. Review the extracted profile below and correct anything that is wrong.`,
       );
       setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Upload failed.");
@@ -407,6 +431,7 @@ function ResumeContent() {
         {
           method: "POST",
           body: JSON.stringify({
+            job_id: optimizeJobId ?? undefined,
             job_title: optimizeJob.title,
             job_description: optimizeJob.description,
             profile: {
@@ -419,6 +444,7 @@ function ResumeContent() {
         320_000,
       );
       setOptimizeResult(result);
+      await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "AI tailoring failed.");
     } finally {
@@ -456,6 +482,7 @@ function ResumeContent() {
               </p>
               <form onSubmit={uploadResume} className="mt-4 space-y-3">
                 <input
+                  ref={fileInputRef}
                   type="file"
                   accept=".pdf,.docx,.txt"
                   onChange={(event) => setFile(event.target.files?.[0] || null)}
@@ -498,12 +525,11 @@ function ResumeContent() {
                         >
                           Sections
                         </button>
-                        <a
-                          href="#"
+                        <button
+                          type="button"
                           className="rounded p-1 text-slate-500 hover:bg-slate-100"
                           aria-label={`Download ${resume.title}`}
-                          onClick={(event) => {
-                            event.preventDefault();
+                          onClick={() => {
                             void downloadResume(
                               resume.id,
                               resume.title,
@@ -514,7 +540,7 @@ function ResumeContent() {
                           }}
                         >
                           <Download className="h-4 w-4" aria-hidden="true" />
-                        </a>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -888,14 +914,48 @@ function ResumeContent() {
                       Missing: {optimizeResult.missing_skills.join(", ")}
                     </p>
                   ) : null}
-                  <a
-                    href={`data:text/plain;charset=utf-8,${encodeURIComponent(JSON.stringify(optimizeResult.optimized_sections, null, 2))}`}
-                    download={`tailored-resume-${optimizeJob.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "draft"}.json`}
-                    className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"
-                  >
-                    <Download className="h-3 w-3" aria-hidden="true" />
-                    Download tailored JSON
-                  </a>
+                  <div className="mt-2 flex flex-wrap gap-3">
+                    <a
+                      href={`data:text/plain;charset=utf-8,${encodeURIComponent(JSON.stringify(optimizeResult.optimized_sections, null, 2))}`}
+                      download={`tailored-resume-${optimizeJob.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "draft"}.json`}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      Download tailored JSON
+                    </a>
+                    <a
+                      href={`data:text/plain;charset=utf-8,${encodeURIComponent(
+                        Object.entries(optimizeResult.optimized_sections)
+                          .map(([k, v]) => {
+                            const header = k.replace(/_/g, " ").toUpperCase();
+                            if (typeof v === "string") return `${header}\n${v}`;
+                            if (Array.isArray(v)) {
+                              const lines = v.map((item) =>
+                                typeof item === "string"
+                                  ? `- ${item}`
+                                  : typeof item === "object" && item !== null
+                                    ? `- ${Object.values(item as Record<string, unknown>).filter(Boolean).join(" | ")}`
+                                    : `- ${String(item)}`,
+                              );
+                              return `${header}\n${lines.join("\n")}`;
+                            }
+                            if (typeof v === "object" && v !== null) {
+                              const lines = Object.entries(v as Record<string, unknown>).map(
+                                ([subKey, subVal]) => `${subKey}: ${String(subVal ?? "")}`,
+                              );
+                              return `${header}\n${lines.join("\n")}`;
+                            }
+                            return `${header}\n${String(v ?? "")}`;
+                          })
+                          .join("\n\n"),
+                      )}`}
+                      download={`tailored-resume-${optimizeJob.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "draft"}.txt`}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      Download ATS .txt
+                    </a>
+                  </div>
                 </div>
               ) : null}
 

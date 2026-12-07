@@ -37,3 +37,33 @@ def create_interview(payload: schemas.InterviewRecordCreate, current: dict = Dep
     db.commit()
     db.refresh(item)
     return item
+
+
+@router.patch("/{interview_id}", response_model=schemas.InterviewRecordRead)
+def update_interview(
+    interview_id: int,
+    payload: schemas.InterviewRecordUpdate,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = services.interview_get_by_id(db, current["user"].id, interview_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Interview not found")
+    services.interview_update(db, item, payload)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.delete("/{interview_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_interview(
+    interview_id: int,
+    current: dict = Depends(dependency.get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = services.interview_get_by_id(db, current["user"].id, interview_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Interview not found")
+    item.soft_delete()
+    db.commit()
+    return None

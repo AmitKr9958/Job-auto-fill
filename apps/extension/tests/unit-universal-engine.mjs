@@ -129,6 +129,60 @@ await test("storage: stores profile and jobs in chrome.storage.local, never sync
   delete globalThis.chrome;
 });
 
+await test("file upload input returns needs_review instead of assigning .value & step-detector avoids :contains", async () => {
+  const formEngine = await bundle("form-engine.ts");
+  const stepDetector = await bundle("step-detector.ts");
+
+  const makeEl = (tag, attrs = {}, text = "") => ({
+    tagName: tag.toUpperCase(),
+    type: (attrs.type || "").toLowerCase(),
+    id: attrs.id || "",
+    textContent: text,
+    offsetWidth: 100,
+    offsetHeight: 32,
+    disabled: false,
+    parentElement: null,
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+    setAttribute: (k, v) => { attrs[k] = v; },
+    hasAttribute: (k) => k in attrs,
+    closest: () => null,
+    labels: [],
+    querySelectorAll: () => [],
+  });
+  const fileEl = makeEl("input", { id: "cv", type: "file", name: "resume", "data-jobpilot-universal-id": "uf-file-1" });
+  const nextBtn = makeEl("button", { id: "next-btn", type: "button" }, "Next Step");
+  const submitBtn = makeEl("button", { id: "sub-btn", type: "submit" }, "Submit Application");
+
+  const fakeRoot = {
+    location: { href: "https://boards.greenhouse.io/acme/jobs/1" },
+    title: "Engineer",
+    body: { innerText: "" },
+    getElementById: (id) => (id === "cv" ? fileEl : id === "next-btn" ? nextBtn : id === "sub-btn" ? submitBtn : null),
+    querySelector: (sel) => (sel.includes("uf-file-1") ? fileEl : null),
+    querySelectorAll: (sel) => {
+      assert.ok(!sel.includes(":contains("), `Selector must never contain :contains: ${sel}`);
+      if (sel.includes("button") && !sel.includes("input:not([type=hidden])")) return [nextBtn, submitBtn];
+      if (sel.includes("input:not([type=hidden])")) return [fileEl];
+      return [];
+    },
+  };
+  globalThis.CSS = { escape: (s) => String(s) };
+  globalThis.document = fakeRoot;
+
+  const res = formEngine.applyUniversalMappings(
+    [{ fieldId: "uf-file-1", semantic: "resume", value: "resume.pdf", approved: true }],
+    { root: fakeRoot },
+  );
+  assert.equal(res.needsReview, 1);
+  assert.equal(res.details[0].reason, "manual-file-picker-required");
+
+  const stepsRes = stepDetector.detectFormSteps(fakeRoot);
+  assert.ok(stepsRes.steps.length >= 1);
+  assert.ok(stepsRes.steps[0].nextSelectors.some((s) => s.includes("next-btn")));
+  assert.ok(!stepsRes.steps[0].nextSelectors.some((s) => s.includes("sub-btn")));
+  assert.ok(!fs.readFileSync(path.join(root, "src/lib/step-detector.ts"), "utf8").includes(":contains("));
+});
+
 await test("bundle security: dist JS contains no chrome.storage.sync calls, .submit() auto-clicks, or hardcoded PII", () => {
   const distDir = path.join(root, "dist");
   const files = fs.readdirSync(distDir).filter((f) => f.endsWith(".js"));

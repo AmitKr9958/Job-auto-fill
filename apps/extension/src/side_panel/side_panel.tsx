@@ -116,6 +116,7 @@ export default function SidePanel() {
   const [isFilling, setIsFilling] = useState(false);
   const [status, setStatus] = useState<"idle" | "identifying" | "mapping" | "filling" | "complete" | "error">("idle");
   const [jobs, setJobs] = useState<any[]>([]);
+  const [stepInfo, setStepInfo] = useState<any>(null);
 
   useEffect(() => {
     loadData();
@@ -136,6 +137,7 @@ export default function SidePanel() {
 
       if (ctxRes?.success && ctxRes.data) {
         setPageContext(ctxRes.data);
+        if (ctxRes.data.stepInfo) setStepInfo(ctxRes.data.stepInfo);
         if (ctxRes.data.job) {
           setDetectedJob(ctxRes.data.job);
         }
@@ -155,14 +157,19 @@ export default function SidePanel() {
     setStatus("identifying");
     setFillReport(null);
     try {
-      const [detectRes, ctxRes, scanRes] = await Promise.all([
+      const [detectRes, ctxRes, scanRes, stepRes] = await Promise.all([
         sendMessageToBackground({ type: "JOBPILOT_DETECT" }),
         sendMessageToBackground({ type: "JOBPILOT_PAGE_CONTEXT" }),
         sendMessageToBackground({ type: "JOBPILOT_SCAN_FIELDS" }),
+        sendMessageToBackground({ type: "STEP_DETECT" }).catch(() => null),
       ]);
 
       if (ctxRes?.success && ctxRes.data) {
         setPageContext(ctxRes.data);
+        if (ctxRes.data.stepInfo) setStepInfo(ctxRes.data.stepInfo);
+      }
+      if (stepRes?.success && stepRes.data) {
+        setStepInfo(stepRes.data);
       }
 
       const job = detectRes?.success && detectRes.data
@@ -261,7 +268,7 @@ export default function SidePanel() {
         setStatus("complete");
         showToast(
           `Verified ${response.verified ?? response.filled ?? 0}/${response.total ?? fieldMappings.length} fields (needs review: ${response.needsReview ?? 0})`,
-          response.failed > 0 ? "info" : "success",
+          response.failed > 0 || (response.needsReview ?? 0) > 0 ? "info" : "success",
         );
       } else {
         showToast(response?.error || "Autofill failed", "error");
@@ -297,6 +304,21 @@ export default function SidePanel() {
       showToast("Failed to generate answer", "error");
     } finally {
       setStatus("complete");
+    }
+  }
+
+  async function advanceStepAndRescan() {
+    setIsDetecting(true);
+    try {
+      const res: any = await sendMessageToBackground({ type: "STEP_ADVANCE" });
+      if (!res?.success) {
+        showToast(res?.reason || "Could not advance step automatically", "info");
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 600));
+      await detectAndMatch();
+    } finally {
+      setIsDetecting(false);
     }
   }
 
@@ -427,6 +449,21 @@ export default function SidePanel() {
               🔍 Review {fieldMappings.length} Mapped Fields
             </button>
           )}
+          {stepInfo?.isMultiStep && (
+            <div style={{ fontSize: "11px", color: "#4338ca", background: "#eef2ff", padding: "6px 8px", borderRadius: "6px" }}>
+              <div>Multi-step wizard: Step {(stepInfo.currentStepIndex ?? 0) + 1} of {stepInfo.totalSteps}</div>
+              {stepInfo.currentStepIndex < stepInfo.totalSteps - 1 && (
+                <button
+                  className="btn btn-secondary"
+                  style={{ marginTop: "6px", width: "100%" }}
+                  onClick={advanceStepAndRescan}
+                  disabled={isDetecting}
+                >
+                  ⏭ Next Step &amp; Rescan
+                </button>
+              )}
+            </div>
+          )}
         </div>
         {fillReport && (
           <div style={{ marginTop: "8px", fontSize: "11px", color: "#374151", background: "#f3f4f6", padding: "8px", borderRadius: "6px" }}>
@@ -497,12 +534,15 @@ export default function SidePanel() {
                     }}
                     placeholder="Enter value or leave blank"
                   />
-                  <span className={`badge ${
-                    m.status === "verified" ? "badge-success"
-                      : m.status === "needs_review" ? "badge-warning"
-                      : m.status === "failed" ? "badge-error" : "badge-info"
-                  }`}>
-                    {m.status || "detected"}
+                  <span
+                    title={m.reason || ""}
+                    className={`badge ${
+                      m.status === "verified" ? "badge-success"
+                        : m.status === "needs_review" ? "badge-warning"
+                        : m.status === "failed" ? "badge-error" : "badge-info"
+                    }`}
+                  >
+                    {m.status || "detected"}{m.reason ? `: ${m.reason}` : ""}
                   </span>
                 </div>
               ))}

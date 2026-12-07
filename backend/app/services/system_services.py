@@ -14,10 +14,14 @@ from ..config import settings
 
 
 def application_list_by_user(db: Session, user_id: int, page: int = 1, page_size: int = 50) -> Tuple[List[models.Application], int]:
-    base_q = db.query(models.Application).filter(models.Application.user_id == user_id)
+    base_q = db.query(models.Application).filter(
+        models.Application.user_id == user_id,
+        models.Application.is_deleted != True,  # noqa: E712
+    )
     total = base_q.count()
     items = (
         base_q.options(joinedload(models.Application.job).joinedload(models.Job.company))
+        .order_by(models.Application.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
@@ -29,11 +33,18 @@ def application_get_by_id(db: Session, user_id: int, application_id: int) -> Opt
     return db.query(models.Application).filter(
         models.Application.user_id == user_id,
         models.Application.id == application_id,
+        models.Application.is_deleted != True,  # noqa: E712
     ).first()
 
 
 def application_get_by_job(db: Session, user_id: int, job_id: int) -> Optional[models.Application]:
-    return db.query(models.Application).filter(and_(models.Application.user_id == user_id, models.Application.job_id == job_id)).first()  # noqa: E712
+    return db.query(models.Application).filter(
+        and_(
+            models.Application.user_id == user_id,
+            models.Application.job_id == job_id,
+            models.Application.is_deleted != True,  # noqa: E712
+        )
+    ).first()
 
 
 def application_create(db: Session, user_id: int, obj_in: schemas.ApplicationCreate) -> models.Application:
@@ -43,8 +54,9 @@ def application_create(db: Session, user_id: int, obj_in: schemas.ApplicationCre
 
 
 def application_update(db: Session, db_app: models.Application, payload: schemas.ApplicationUpdate) -> models.Application:
-    for field, value in payload.model_dump(exclude_none=True).items():
-        setattr(db_app, field, value)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        if value is not None or field in {"reminder_at", "reminder_note", "notes"}:
+            setattr(db_app, field, value)
     return db_app
 
 
@@ -92,13 +104,43 @@ def screening_a_add(db: Session, application_id: int, question_id: int, answer_t
 # Interview
 # --------------------------------------------------------------------------- #
 def interview_list_by_user(db: Session, user_id: int) -> List[models.InterviewRecord]:
-    return db.query(models.InterviewRecord).filter(models.InterviewRecord.user_id == user_id).all()
+    return (
+        db.query(models.InterviewRecord)
+        .filter(
+            models.InterviewRecord.user_id == user_id,
+            models.InterviewRecord.is_deleted != True,  # noqa: E712
+        )
+        .order_by(models.InterviewRecord.scheduled_date.asc().nullslast(), models.InterviewRecord.id.desc())
+        .all()
+    )
+
+
+def interview_get_by_id(db: Session, user_id: int, interview_id: int) -> Optional[models.InterviewRecord]:
+    return (
+        db.query(models.InterviewRecord)
+        .filter(
+            models.InterviewRecord.id == interview_id,
+            models.InterviewRecord.user_id == user_id,
+            models.InterviewRecord.is_deleted != True,  # noqa: E712
+        )
+        .first()
+    )
 
 
 def interview_create(db: Session, user_id: int, obj_in: schemas.InterviewRecordCreate) -> models.InterviewRecord:
     ir = models.InterviewRecord(user_id=user_id, **obj_in.model_dump())
     db.add(ir)
     return ir
+
+
+def interview_update(
+    db: Session,
+    item: models.InterviewRecord,
+    payload: schemas.InterviewRecordUpdate,
+) -> models.InterviewRecord:
+    for field, value in payload.model_dump(exclude_none=True).items():
+        setattr(item, field, value)
+    return item
 
 
 # --------------------------------------------------------------------------- #
@@ -121,7 +163,14 @@ def automation_log_add(db: Session, task_id: int, level: str, message: str, payl
 # Notifications
 # --------------------------------------------------------------------------- #
 def notification_prefs_list(db: Session, user_id: int) -> List[models.NotificationPreference]:
-    return db.query(models.NotificationPreference).filter(models.NotificationPreference.user_id == user_id).all()
+    return (
+        db.query(models.NotificationPreference)
+        .filter(
+            models.NotificationPreference.user_id == user_id,
+            models.NotificationPreference.is_deleted != True,  # noqa: E712
+        )
+        .all()
+    )
 
 
 def notification_preference_upsert(
@@ -131,7 +180,15 @@ def notification_preference_upsert(
     is_enabled: Optional[bool] = True,
     frequency: Optional[str] = "immediate",
 ) -> models.NotificationPreference:
-    np = db.query(models.NotificationPreference).filter(models.NotificationPreference.user_id == user_id, models.NotificationPreference.channel == channel).first()
+    np = (
+        db.query(models.NotificationPreference)
+        .filter(
+            models.NotificationPreference.user_id == user_id,
+            models.NotificationPreference.channel == channel,
+            models.NotificationPreference.is_deleted != True,  # noqa: E712
+        )
+        .first()
+    )
     if np is None:
         np = models.NotificationPreference(
             user_id=user_id,
@@ -153,7 +210,15 @@ def notification_list(db: Session, user_id: int, limit: int = 50) -> List[models
 
 
 def notification_mark_read(db: Session, user_id: int, notif_id: int) -> Optional[models.Notification]:
-    n = db.query(models.Notification).filter(models.Notification.id == notif_id, models.Notification.user_id == user_id).first()
+    n = (
+        db.query(models.Notification)
+        .filter(
+            models.Notification.id == notif_id,
+            models.Notification.user_id == user_id,
+            models.Notification.is_deleted != True,  # noqa: E712
+        )
+        .first()
+    )
     if n:
         n.is_read = True
     return n
@@ -302,9 +367,12 @@ def search_history_add(db: Session, user_id: int, query: str, filters_json: Opti
 # Job alert scheduler
 # --------------------------------------------------------------------------- #
 def scheduled_job_list(db: Session, user_id: int, active_only: bool = True) -> List[models.ScheduledJob]:
-    q = db.query(models.ScheduledJob).filter(models.ScheduledJob.user_id == user_id)
+    q = db.query(models.ScheduledJob).filter(
+        models.ScheduledJob.user_id == user_id,
+        models.ScheduledJob.is_deleted != True,  # noqa: E712
+    )
     if active_only:
-        q = q.filter(models.ScheduledJob.is_active == True)
+        q = q.filter(models.ScheduledJob.is_active == True)  # noqa: E712
     return q.order_by(models.ScheduledJob.created_at.desc()).all()
 
 
@@ -335,7 +403,14 @@ def saved_job_refresh(db: Session, user_id: int) -> int:
     listings are recorded in the audit log but are *not* deleted — the user's
     bookmark history is preserved.
     """
-    saved = db.query(models.SavedJob).filter(models.SavedJob.user_id == user_id).all()
+    saved = (
+        db.query(models.SavedJob)
+        .filter(
+            models.SavedJob.user_id == user_id,
+            models.SavedJob.is_deleted != True,  # noqa: E712
+        )
+        .all()
+    )
     still_open = 0
     for sj in saved:
         job = sj.job
@@ -369,7 +444,14 @@ def job_cleanup_expired(db: Session, user_id: Optional[int] = None) -> int:
 
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=7)
-    jobs = db.query(models.Job).filter(models.Job.job_status == "active").all()
+    jobs = (
+        db.query(models.Job)
+        .filter(
+            models.Job.job_status == "active",
+            models.Job.is_deleted != True,  # noqa: E712
+        )
+        .all()
+    )
     expired = 0
     for j in jobs:
         past_close = j.expires_date is not None and j.expires_date < now.date()
@@ -389,9 +471,9 @@ def job_score_boost(db: Session, user_id: int) -> int:
     Returns the number of jobs rescored. Returns 0 when the user has no profile
     yet — an unprofiled user has nothing to score against.
     """
-    from datetime import date, datetime, timedelta, timezone
+    from datetime import datetime, timedelta, timezone
 
-    from ..services.match import upsert_match
+    from ..services.match import build_candidate_dict, upsert_match
 
     profile = db.query(models.UserProfile).filter(
         models.UserProfile.user_id == user_id,
@@ -400,29 +482,16 @@ def job_score_boost(db: Session, user_id: int) -> int:
     if profile is None:
         return 0
 
-    skills = db.query(models.Skill).filter(
-        models.Skill.user_id == user_id,
-        models.Skill.is_deleted != True,  # noqa: E712
-    ).all()
-    candidate = {
-        "user_id": user_id,
-        "full_name": profile.full_name,
-        "headline": profile.headline,
-        "location": profile.location,
-        "total_experience_years": profile.total_experience_years,
-        "relevant_experience_years": profile.relevant_experience_years,
-        "skills": [
-            {"name": getattr(sk, "name", None) or getattr(sk, "skill_name", None)}
-            for sk in skills
-            if getattr(sk, "name", None) or getattr(sk, "skill_name", None)
-        ],
-    }
+    candidate = build_candidate_dict(db, user_id)
 
     cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
     rows = db.query(models.JobMatchScore).join(
         models.Job, models.Job.id == models.JobMatchScore.job_id
     ).filter(
         models.JobMatchScore.user_id == user_id,
+        models.JobMatchScore.is_deleted != True,  # noqa: E712
+        models.Job.is_deleted != True,  # noqa: E712
+        models.Job.job_status == "active",
         models.Job.updated_at != None,  # noqa: E711
         models.Job.updated_at >= cutoff,
     ).all()

@@ -52,17 +52,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => {
-    const token = getToken();
-    const stored = getStoredUser();
-    if (token && stored) {
-      if (isTokenExpired(token)) {
-        clearSession();
-        setExpiredRedirect(true);
-      } else {
-        setUser(stored);
+    const timer = window.setTimeout(() => {
+      const token = getToken();
+      const stored = getStoredUser();
+      if (token && stored) {
+        if (isTokenExpired(token)) {
+          clearSession();
+          setExpiredRedirect(true);
+        } else {
+          setUser(stored);
+        }
       }
-    }
-    setReady(true);
+      setReady(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const signOut = useCallback(() => {
@@ -90,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const hadToken = detail?.hadToken === true;
       if (hadToken) setExpiredRedirect(true);
       setUser(null);
-      if (pathname !== "/login" && pathname !== "/signup") {
+      if (!["/login", "/signup", "/forgot-password", "/reset-password", "/verify-email"].includes(pathname)) {
         const next = encodeURIComponent(`${pathname}${window.location.search}`);
         router.replace(
           hadToken
@@ -115,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (ready && !user && expiredRedirect && pathname !== "/login" && pathname !== "/signup") {
+    if (ready && !user && expiredRedirect && !["/login", "/signup", "/forgot-password", "/reset-password", "/verify-email"].includes(pathname)) {
       const next = encodeURIComponent(`${pathname}${window.location.search}`);
       router.replace(`/login?reason=expired&next=${next}`);
     }
@@ -135,7 +138,7 @@ export function useRequireAuth() {
   const router = useRouter();
   const pathname = usePathname();
   useEffect(() => {
-    if (auth.ready && !auth.user && pathname !== "/login" && pathname !== "/signup") {
+    if (auth.ready && !auth.user && !["/login", "/signup", "/forgot-password", "/reset-password", "/verify-email"].includes(pathname)) {
       const search = typeof window !== "undefined" ? window.location.search : "";
       const next = pathname && pathname.startsWith("/") ? encodeURIComponent(`${pathname}${search}`) : "";
       const reason =

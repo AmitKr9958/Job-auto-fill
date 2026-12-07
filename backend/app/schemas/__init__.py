@@ -6,12 +6,12 @@ from .company import CompanyCreate, CompanyRead, CompanyUpdate
 from .cover_letters import CoverLetterCreate, CoverLetterRead, CoverLetterUpdate
 from .job import (
     JobBulkCreate, JobBulkCreateOut, JobBulkFailure, JobCreate, JobDeleted, JobDiscoverIn, JobDiscoverOut, JobList,
-    JobMatchRead, JobRead, JobSearch, JobUpdate, MatchResult, RecentlyViewedJobRead,
+    JobMatchBatchIn, JobMatchBatchOut, JobMatchRead, JobRead, JobSearch, JobUpdate, MatchResult, RecentlyViewedJobRead,
 )
 from .others import (
     AIUsageRead, AuditLogRead, AutomationTaskCreate, AutomationTaskRead,
     AutomationLogRead, InterviewRecordCreate,
-    InterviewRecordRead, JobSearchHistoryCreate, JobSearchHistoryRead, NotificationPreferenceCreate,
+    InterviewRecordRead, InterviewRecordUpdate, JobSearchHistoryCreate, JobSearchHistoryRead, NotificationPreferenceCreate,
     NotificationPreferenceRead, NotificationPreferenceUpdate, NotificationRead,
     SavedSearchCreate, SavedSearchRead, SavedSearchUpdate,
     ScreeningAnswerCreate, ScreeningAnswerRead, ScreeningQuestionRead,
@@ -43,7 +43,7 @@ __all__ = [
     "PreferencesRead", "PreferencesUpdate",
     # jobs
     "JobCreate", "JobUpdate", "JobRead", "JobList", "JobDeleted",
-    "JobDiscoverIn", "JobDiscoverOut", "JobMatchRead", "MatchResult",
+    "JobDiscoverIn", "JobDiscoverOut", "JobMatchBatchIn", "JobMatchBatchOut", "JobMatchRead", "MatchResult",
     "JobBulkCreate", "JobSearch",
     # saved jobs
     "SavedJobCreate", "SavedJobRead",
@@ -61,7 +61,7 @@ __all__ = [
     # screening
     "ScreeningQuestionRead", "ScreeningAnswerCreate", "ScreeningAnswerRead",
     # interview
-    "InterviewRecordCreate", "InterviewRecordRead",
+    "InterviewRecordCreate", "InterviewRecordRead", "InterviewRecordUpdate",
     # automation
     "AutomationTaskCreate", "AutomationTaskRead", "AutomationLogRead",
     # notifications

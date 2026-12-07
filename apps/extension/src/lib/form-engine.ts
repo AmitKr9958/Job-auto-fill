@@ -70,14 +70,15 @@ export interface ApplyResult {
   details: ApplyDetail[];
 }
 
-function allRoots(root: ParentNode): Array<{ node: ParentNode; path: string }> {
+export function allRoots(root: ParentNode): Array<{ node: ParentNode; path: string }> {
   const roots: Array<{ node: ParentNode; path: string }> = [{ node: root, path: "main" }];
   const seen = new Set<object>();
   const queue: Array<{ node: ParentNode; path: string }> = [{ node: root, path: "main" }];
-  while (queue.length) {
+  while (queue.length && roots.length < 128) {
     const { node, path } = queue.shift()!;
     const elements = Array.from((node as ParentNode).querySelectorAll("*")) as any[];
     for (const el of elements) {
+      if (roots.length >= 128) break;
       if (seen.has(el)) continue;
       seen.add(el);
       if (el.shadowRoot && !seen.has(el.shadowRoot)) {
@@ -98,9 +99,10 @@ function allRoots(root: ParentNode): Array<{ node: ParentNode; path: string }> {
         } catch {
           // Cross-origin frames cannot be accessed by browser same-origin policy.
         }
+        if (roots.length >= 128) break;
       }
     }
-    if (roots.length > 24) break;
+    if (roots.length >= 128) break;
   }
   return roots;
 }
@@ -512,6 +514,19 @@ export function applyUniversalMappings(
 
     let outcome: { status: FieldVerificationStatus; observedValue: string; reason?: string };
     const type = (el.getAttribute("type") || el.tagName.toLowerCase()).toLowerCase();
+    if (type === "file") {
+      // Browsers forbid programmatic assignment of input[type="file"].value (InvalidStateError).
+      // Prompt user for manual native file selection cleanly without failing.
+      result.needsReview++;
+      result.skipped.push({ fieldId: mapping.fieldId, reason: "manual-file-picker-required" });
+      result.details.push({
+        fieldId: mapping.fieldId,
+        status: "needs_review",
+        observedValue: existing,
+        reason: "manual-file-picker-required",
+      });
+      continue;
+    }
     if (el.tagName === "SELECT") outcome = fillSelect(el, mapping.value);
     else if (type === "radio" || type === "checkbox") outcome = fillChoice(el, mapping.value);
     else if (el.getAttribute("role") === "combobox" || type === "custom") {
